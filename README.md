@@ -6,7 +6,7 @@ A lightweight, local-first desktop companion for Windows written in Rust (`winit
 
 Download and run the standalone single-file installer directly from this repository:
 
-- **[`dist/HuskyDesktopPet-Setup.exe`](dist/HuskyDesktopPet-Setup.exe)** (`~11 MB`)
+- **[Download `HuskyDesktopPet-Setup.exe` (1-Click Windows Installer)](https://github.com/0xwrdo/Husky-desktop-pet/raw/main/dist/HuskyDesktopPet-Setup.exe)** (`~11 MB`, stored in [`dist/HuskyDesktopPet-Setup.exe`](dist/HuskyDesktopPet-Setup.exe))
 
 The installer automatically:
 1. Installs **Husky Desktop Pet** to `%LOCALAPPDATA%\Programs\HuskyDesktopPet\` with Start Menu / optional Desktop shortcuts and a Windows **Settings -> Apps** uninstaller.
