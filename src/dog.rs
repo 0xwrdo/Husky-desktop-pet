@@ -52,15 +52,24 @@ impl Mat4 {
     }
     fn rot_x(a: f32) -> Self {
         let (s, c) = a.sin_cos();
-        Self { m: [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]], t: [0.0; 3] }
+        Self {
+            m: [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]],
+            t: [0.0; 3],
+        }
     }
     fn rot_y(a: f32) -> Self {
         let (s, c) = a.sin_cos();
-        Self { m: [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], t: [0.0; 3] }
+        Self {
+            m: [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]],
+            t: [0.0; 3],
+        }
     }
     fn rot_z(a: f32) -> Self {
         let (s, c) = a.sin_cos();
-        Self { m: [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], t: [0.0; 3] }
+        Self {
+            m: [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]],
+            t: [0.0; 3],
+        }
     }
     fn mul(&self, rhs: &Self) -> Self {
         let mut m = [[0.0; 3]; 3];
@@ -71,7 +80,10 @@ impl Mat4 {
                     + self.m[r][2] * rhs.m[2][c];
             }
         }
-        Self { m, t: self.transform_point(rhs.t) }
+        Self {
+            m,
+            t: self.transform_point(rhs.t),
+        }
     }
     fn transform_point(&self, p: Vec3) -> Vec3 {
         [
@@ -220,7 +232,11 @@ pub fn target_pose(input: &PoseInput) -> AnimPose {
         p.knee_br = 0.55;
         p.bob = wave(t, 0.22, 0.0) * 0.18;
         p.tail_pitch = -0.35;
-        let dream_twitch = if (t % 6.0) > 5.2 { wave(t, 4.5, 0.0) * 0.22 } else { 0.0 };
+        let dream_twitch = if (t % 6.0) > 5.2 {
+            wave(t, 4.5, 0.0) * 0.22
+        } else {
+            0.0
+        };
         p.tail_yaw = 1.1 * facing + dream_twitch;
         p.tail_tip_yaw = 0.8 * facing + dream_twitch * 1.3;
         p.ear_lift = -0.1;
@@ -484,7 +500,11 @@ fn build_parts(
         let bed = Mat4::translate(0.0, 0.4, 0.5);
         parts.push(Part {
             xform: bed,
-            shape: Shape::Ellipsoid { rx: 9.8, ry: 1.4, rz: 9.0 },
+            shape: Shape::Ellipsoid {
+                rx: 9.8,
+                ry: 1.4,
+                rz: 9.0,
+            },
             color: 0x3D6A8A,
             cel_shaded: true,
             glossy: false,
@@ -492,7 +512,11 @@ fn build_parts(
         });
         parts.push(Part {
             xform: bed.mul(&Mat4::translate(0.0, 0.55, 0.0)),
-            shape: Shape::Ellipsoid { rx: 7.4, ry: 1.0, rz: 6.8 },
+            shape: Shape::Ellipsoid {
+                rx: 7.4,
+                ry: 1.0,
+                rz: 6.8,
+            },
             color: 0xD9CBB5,
             cel_shaded: true,
             glossy: false,
@@ -508,7 +532,11 @@ fn build_parts(
             let ball = Mat4::translate(bx, 1.5 + bounce, 7.5);
             parts.push(Part {
                 xform: ball,
-                shape: Shape::Ellipsoid { rx: 1.85, ry: 1.85, rz: 1.85 },
+                shape: Shape::Ellipsoid {
+                    rx: 1.85,
+                    ry: 1.85,
+                    rz: 1.85,
+                },
                 color: 0xE64848,
                 cel_shaded: true,
                 glossy: true,
@@ -516,7 +544,11 @@ fn build_parts(
             });
             parts.push(Part {
                 xform: ball,
-                shape: Shape::Ellipsoid { rx: 1.9, ry: 0.55, rz: 1.9 },
+                shape: Shape::Ellipsoid {
+                    rx: 1.9,
+                    ry: 0.55,
+                    rz: 1.9,
+                },
                 color: 0xF7D046,
                 cel_shaded: true,
                 glossy: false,
@@ -529,7 +561,11 @@ fn build_parts(
             let bone = Mat4::translate(bx, 1.0, 7.2).mul(&Mat4::rot_y(0.4 + wiggle));
             parts.push(Part {
                 xform: bone,
-                shape: Shape::Capsule { a: [-1.8, 0.0, 0.0], b: [1.8, 0.0, 0.0], r: 0.6 },
+                shape: Shape::Capsule {
+                    a: [-1.8, 0.0, 0.0],
+                    b: [1.8, 0.0, 0.0],
+                    r: 0.6,
+                },
                 color: CREAM,
                 cel_shaded: true,
                 glossy: false,
@@ -538,7 +574,11 @@ fn build_parts(
             for (ex, ez) in [(-1.9f32, -0.55f32), (-1.9, 0.55), (1.9, -0.55), (1.9, 0.55)] {
                 parts.push(Part {
                     xform: bone.mul(&Mat4::translate(ex, 0.0, ez)),
-                    shape: Shape::Ellipsoid { rx: 0.68, ry: 0.62, rz: 0.68 },
+                    shape: Shape::Ellipsoid {
+                        rx: 0.68,
+                        ry: 0.62,
+                        rz: 0.68,
+                    },
                     color: CREAM,
                     cel_shaded: true,
                     glossy: false,
@@ -557,7 +597,11 @@ fn build_parts(
     // Chubby puppy torso + warm back saddle + soft cream belly & fluffy chest ruff
     parts.push(Part {
         xform: body.mul(&Mat4::translate(0.0, 2.5, 0.0)),
-        shape: Shape::Ellipsoid { rx: 4.35, ry: 3.75, rz: 5.9 },
+        shape: Shape::Ellipsoid {
+            rx: 4.35,
+            ry: 3.75,
+            rz: 5.9,
+        },
         color: COAT,
         cel_shaded: true,
         glossy: false,
@@ -565,7 +609,11 @@ fn build_parts(
     });
     parts.push(Part {
         xform: body.mul(&Mat4::translate(0.0, 4.4, -0.4)),
-        shape: Shape::Ellipsoid { rx: 2.55, ry: 1.9, rz: 4.0 },
+        shape: Shape::Ellipsoid {
+            rx: 2.55,
+            ry: 1.9,
+            rz: 4.0,
+        },
         color: COAT_BACK,
         cel_shaded: true,
         glossy: false,
@@ -573,7 +621,11 @@ fn build_parts(
     });
     parts.push(Part {
         xform: body.mul(&Mat4::translate(0.0, 0.75, 0.0)),
-        shape: Shape::Ellipsoid { rx: 3.35, ry: 2.2, rz: 4.8 },
+        shape: Shape::Ellipsoid {
+            rx: 3.35,
+            ry: 2.2,
+            rz: 4.8,
+        },
         color: CREAM,
         cel_shaded: true,
         glossy: false,
@@ -582,7 +634,11 @@ fn build_parts(
     // Fluffy chest ruff (3 overlapping puffs for cute silhouette)
     parts.push(Part {
         xform: body.mul(&Mat4::translate(0.0, 2.2, 4.0)),
-        shape: Shape::Ellipsoid { rx: 3.15, ry: 2.95, rz: 2.5 },
+        shape: Shape::Ellipsoid {
+            rx: 3.15,
+            ry: 2.95,
+            rz: 2.5,
+        },
         color: CREAM,
         cel_shaded: true,
         glossy: false,
@@ -591,7 +647,11 @@ fn build_parts(
     for sx in [-1.5f32, 1.5] {
         parts.push(Part {
             xform: body.mul(&Mat4::translate(sx, 2.6, 3.6)),
-            shape: Shape::Ellipsoid { rx: 1.75, ry: 1.85, rz: 1.7 },
+            shape: Shape::Ellipsoid {
+                rx: 1.75,
+                ry: 1.85,
+                rz: 1.7,
+            },
             color: CREAM,
             cel_shaded: true,
             glossy: false,
@@ -602,7 +662,11 @@ fn build_parts(
     // Collar + silver ring + cute gold tag
     parts.push(Part {
         xform: body.mul(&Mat4::translate(0.0, 4.4, 4.0)),
-        shape: Shape::Ellipsoid { rx: 4.35, ry: 1.05, rz: 2.55 },
+        shape: Shape::Ellipsoid {
+            rx: 4.35,
+            ry: 1.05,
+            rz: 2.55,
+        },
         color: collar_color,
         cel_shaded: true,
         glossy: false,
@@ -610,7 +674,11 @@ fn build_parts(
     });
     parts.push(Part {
         xform: body.mul(&Mat4::translate(0.0, 3.6, 6.4)),
-        shape: Shape::Ellipsoid { rx: 0.42, ry: 0.42, rz: 0.35 },
+        shape: Shape::Ellipsoid {
+            rx: 0.42,
+            ry: 0.42,
+            rz: 0.35,
+        },
         color: SILVER,
         cel_shaded: true,
         glossy: true,
@@ -618,7 +686,11 @@ fn build_parts(
     });
     parts.push(Part {
         xform: body.mul(&Mat4::translate(0.0, 2.6, 6.6)),
-        shape: Shape::Ellipsoid { rx: 0.98, ry: 0.98, rz: 0.45 },
+        shape: Shape::Ellipsoid {
+            rx: 0.98,
+            ry: 0.98,
+            rz: 0.45,
+        },
         color: GOLD,
         cel_shaded: true,
         glossy: true,
@@ -632,7 +704,11 @@ fn build_parts(
         .mul(&Mat4::rot_x(p.tail_pitch));
     parts.push(Part {
         xform: tail_base,
-        shape: Shape::Capsule { a: [0.0, 0.0, 0.0], b: [0.0, 0.0, -3.4], r: 1.2 },
+        shape: Shape::Capsule {
+            a: [0.0, 0.0, 0.0],
+            b: [0.0, 0.0, -3.4],
+            r: 1.2,
+        },
         color: COAT,
         cel_shaded: true,
         glossy: false,
@@ -643,7 +719,11 @@ fn build_parts(
         .mul(&Mat4::rot_y(p.tail_tip_yaw));
     parts.push(Part {
         xform: tail_tip,
-        shape: Shape::Capsule { a: [0.0, 0.0, 0.0], b: [0.0, 0.35, -2.6], r: 1.15 },
+        shape: Shape::Capsule {
+            a: [0.0, 0.0, 0.0],
+            b: [0.0, 0.35, -2.6],
+            r: 1.15,
+        },
         color: CREAM,
         cel_shaded: true,
         glossy: false,
@@ -659,7 +739,11 @@ fn build_parts(
 
     parts.push(Part {
         xform: head,
-        shape: Shape::Ellipsoid { rx: 5.1, ry: 4.5, rz: 4.3 },
+        shape: Shape::Ellipsoid {
+            rx: 5.1,
+            ry: 4.5,
+            rz: 4.3,
+        },
         color: COAT,
         cel_shaded: true,
         glossy: false,
@@ -669,7 +753,11 @@ fn build_parts(
     for side in [-1.0f32, 1.0] {
         parts.push(Part {
             xform: head.mul(&Mat4::translate(side * 3.85, -1.35, 1.75)),
-            shape: Shape::Ellipsoid { rx: 1.8, ry: 1.65, rz: 1.8 },
+            shape: Shape::Ellipsoid {
+                rx: 1.8,
+                ry: 1.65,
+                rz: 1.8,
+            },
             color: CREAM,
             cel_shaded: true,
             glossy: false,
@@ -677,7 +765,11 @@ fn build_parts(
         });
         parts.push(Part {
             xform: head.mul(&Mat4::translate(side * 3.25, -0.65, 3.25)),
-            shape: Shape::Ellipsoid { rx: 0.72, ry: 0.45, rz: 0.35 },
+            shape: Shape::Ellipsoid {
+                rx: 0.72,
+                ry: 0.45,
+                rz: 0.35,
+            },
             color: BLUSH,
             cel_shaded: false,
             glossy: false,
@@ -687,7 +779,11 @@ fn build_parts(
     // Cream forehead blaze
     parts.push(Part {
         xform: head.mul(&Mat4::translate(0.0, 1.5, 3.5)),
-        shape: Shape::Ellipsoid { rx: 1.1, ry: 2.35, rz: 0.9 },
+        shape: Shape::Ellipsoid {
+            rx: 1.1,
+            ry: 2.35,
+            rz: 0.9,
+        },
         color: CREAM,
         cel_shaded: true,
         glossy: false,
@@ -697,7 +793,11 @@ fn build_parts(
     for side in [-1.0f32, 1.0] {
         parts.push(Part {
             xform: head.mul(&Mat4::translate(side * 0.95, -1.85, 4.4)),
-            shape: Shape::Ellipsoid { rx: 1.75, ry: 1.45, rz: 2.0 },
+            shape: Shape::Ellipsoid {
+                rx: 1.75,
+                ry: 1.45,
+                rz: 2.0,
+            },
             color: CREAM,
             cel_shaded: true,
             glossy: false,
@@ -707,7 +807,11 @@ fn build_parts(
         for wx in [0.4f32, 0.95] {
             parts.push(Part {
                 xform: head.mul(&Mat4::translate(side * (1.1 + wx), -1.75, 5.95)),
-                shape: Shape::Ellipsoid { rx: 0.14, ry: 0.14, rz: 0.14 },
+                shape: Shape::Ellipsoid {
+                    rx: 0.14,
+                    ry: 0.14,
+                    rz: 0.14,
+                },
                 color: COAT_EAR,
                 cel_shaded: false,
                 glossy: false,
@@ -718,7 +822,11 @@ fn build_parts(
     // Glossy button nose
     parts.push(Part {
         xform: head.mul(&Mat4::translate(0.0, -0.85, 6.25)),
-        shape: Shape::Ellipsoid { rx: 1.15, ry: 0.78, rz: 0.7 },
+        shape: Shape::Ellipsoid {
+            rx: 1.15,
+            ry: 0.78,
+            rz: 0.7,
+        },
         color: NOSE,
         cel_shaded: true,
         glossy: true,
@@ -744,7 +852,11 @@ fn build_parts(
             EyeStyle::Open => {
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.4, 0.65, 3.72)),
-                    shape: Shape::Ellipsoid { rx: 1.0, ry: 1.18, rz: 0.48 },
+                    shape: Shape::Ellipsoid {
+                        rx: 1.0,
+                        ry: 1.18,
+                        rz: 0.48,
+                    },
                     color: EYE_IRIS,
                     cel_shaded: false,
                     glossy: false,
@@ -752,7 +864,11 @@ fn build_parts(
                 });
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.4, 0.65, 3.94)),
-                    shape: Shape::Ellipsoid { rx: 0.7, ry: 0.85, rz: 0.35 },
+                    shape: Shape::Ellipsoid {
+                        rx: 0.7,
+                        ry: 0.85,
+                        rz: 0.35,
+                    },
                     color: EYE_PUPIL,
                     cel_shaded: false,
                     glossy: false,
@@ -761,7 +877,11 @@ fn build_parts(
                 // Big top-left sparkle + tiny bottom-right sparkle
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.4 - 0.3, 1.1, 4.16)),
-                    shape: Shape::Ellipsoid { rx: 0.36, ry: 0.38, rz: 0.22 },
+                    shape: Shape::Ellipsoid {
+                        rx: 0.36,
+                        ry: 0.38,
+                        rz: 0.22,
+                    },
                     color: GLINT,
                     cel_shaded: false,
                     glossy: false,
@@ -769,7 +889,11 @@ fn build_parts(
                 });
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.4 + 0.32, 0.3, 4.12)),
-                    shape: Shape::Ellipsoid { rx: 0.17, ry: 0.17, rz: 0.16 },
+                    shape: Shape::Ellipsoid {
+                        rx: 0.17,
+                        ry: 0.17,
+                        rz: 0.16,
+                    },
                     color: GLINT,
                     cel_shaded: false,
                     glossy: false,
@@ -779,7 +903,11 @@ fn build_parts(
             EyeStyle::Wide => {
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.4, 0.7, 3.68)),
-                    shape: Shape::Ellipsoid { rx: 1.2, ry: 1.32, rz: 0.42 },
+                    shape: Shape::Ellipsoid {
+                        rx: 1.2,
+                        ry: 1.32,
+                        rz: 0.42,
+                    },
                     color: GLINT,
                     cel_shaded: false,
                     glossy: false,
@@ -787,7 +915,11 @@ fn build_parts(
                 });
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.4, 0.7, 3.94)),
-                    shape: Shape::Ellipsoid { rx: 0.66, ry: 0.78, rz: 0.32 },
+                    shape: Shape::Ellipsoid {
+                        rx: 0.66,
+                        ry: 0.78,
+                        rz: 0.32,
+                    },
                     color: EYE_PUPIL,
                     cel_shaded: false,
                     glossy: false,
@@ -795,7 +927,11 @@ fn build_parts(
                 });
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.4 - 0.24, 1.0, 4.14)),
-                    shape: Shape::Ellipsoid { rx: 0.28, ry: 0.28, rz: 0.18 },
+                    shape: Shape::Ellipsoid {
+                        rx: 0.28,
+                        ry: 0.28,
+                        rz: 0.18,
+                    },
                     color: GLINT,
                     cel_shaded: false,
                     glossy: false,
@@ -805,7 +941,11 @@ fn build_parts(
             EyeStyle::Happy => {
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.4, 0.65, 3.85)),
-                    shape: Shape::Capsule { a: [-0.75, -0.25, 0.0], b: [0.0, 0.4, 0.0], r: 0.3 },
+                    shape: Shape::Capsule {
+                        a: [-0.75, -0.25, 0.0],
+                        b: [0.0, 0.4, 0.0],
+                        r: 0.3,
+                    },
                     color: EYE_PUPIL,
                     cel_shaded: false,
                     glossy: false,
@@ -813,7 +953,11 @@ fn build_parts(
                 });
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.4, 0.65, 3.85)),
-                    shape: Shape::Capsule { a: [0.0, 0.4, 0.0], b: [0.75, -0.25, 0.0], r: 0.3 },
+                    shape: Shape::Capsule {
+                        a: [0.0, 0.4, 0.0],
+                        b: [0.75, -0.25, 0.0],
+                        r: 0.3,
+                    },
                     color: EYE_PUPIL,
                     cel_shaded: false,
                     glossy: false,
@@ -823,7 +967,11 @@ fn build_parts(
             EyeStyle::Closed => {
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.4, 0.4, 3.85)),
-                    shape: Shape::Capsule { a: [-0.78, 0.0, 0.0], b: [0.78, 0.0, 0.0], r: 0.26 },
+                    shape: Shape::Capsule {
+                        a: [-0.78, 0.0, 0.0],
+                        b: [0.78, 0.0, 0.0],
+                        r: 0.26,
+                    },
                     color: EYE_PUPIL,
                     cel_shaded: false,
                     glossy: false,
@@ -837,7 +985,11 @@ fn build_parts(
     if p.mouth_open {
         parts.push(Part {
             xform: head.mul(&Mat4::translate(0.0, -2.85, 4.95)),
-            shape: Shape::Ellipsoid { rx: 1.45, ry: 0.65, rz: 0.9 },
+            shape: Shape::Ellipsoid {
+                rx: 1.45,
+                ry: 0.65,
+                rz: 0.9,
+            },
             color: MOUTH_DARK,
             cel_shaded: false,
             glossy: false,
@@ -845,7 +997,11 @@ fn build_parts(
         });
         parts.push(Part {
             xform: head.mul(&Mat4::translate(0.0, -3.45, 5.25)),
-            shape: Shape::Ellipsoid { rx: 0.98, ry: 1.15, rz: 0.52 },
+            shape: Shape::Ellipsoid {
+                rx: 0.98,
+                ry: 1.15,
+                rz: 0.52,
+            },
             color: TONGUE,
             cel_shaded: true,
             glossy: true,
@@ -891,7 +1047,11 @@ fn build_parts(
             for side in [-1.0f32, 1.0] {
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.25, 0.7, 4.15)),
-                    shape: Shape::Ellipsoid { rx: 1.55, ry: 1.15, rz: 0.45 },
+                    shape: Shape::Ellipsoid {
+                        rx: 1.55,
+                        ry: 1.15,
+                        rz: 0.45,
+                    },
                     color: 0x1A1D24,
                     cel_shaded: false,
                     glossy: true,
@@ -899,7 +1059,11 @@ fn build_parts(
                 });
                 parts.push(Part {
                     xform: head.mul(&Mat4::translate(side * 2.25 - 0.35, 1.05, 4.48)),
-                    shape: Shape::Ellipsoid { rx: 0.42, ry: 0.16, rz: 0.18 },
+                    shape: Shape::Ellipsoid {
+                        rx: 0.42,
+                        ry: 0.16,
+                        rz: 0.18,
+                    },
                     color: GLINT,
                     cel_shaded: false,
                     glossy: false,
@@ -908,7 +1072,11 @@ fn build_parts(
             }
             parts.push(Part {
                 xform: head.mul(&Mat4::translate(0.0, 0.95, 4.2)),
-                shape: Shape::Capsule { a: [-1.2, 0.0, 0.0], b: [1.2, 0.0, 0.0], r: 0.25 },
+                shape: Shape::Capsule {
+                    a: [-1.2, 0.0, 0.0],
+                    b: [1.2, 0.0, 0.0],
+                    r: 0.25,
+                },
                 color: 0x1A1D24,
                 cel_shaded: false,
                 glossy: false,
@@ -919,7 +1087,11 @@ fn build_parts(
             let crown = head.mul(&Mat4::translate(0.0, 4.3, 0.3));
             parts.push(Part {
                 xform: crown,
-                shape: Shape::Ellipsoid { rx: 2.3, ry: 0.85, rz: 2.1 },
+                shape: Shape::Ellipsoid {
+                    rx: 2.3,
+                    ry: 0.85,
+                    rz: 2.1,
+                },
                 color: GOLD,
                 cel_shaded: true,
                 glossy: true,
@@ -928,7 +1100,11 @@ fn build_parts(
             for (cx, cz) in [(-1.3f32, 0.8f32), (0.0, 1.3), (1.3, 0.8), (0.0, -1.2)] {
                 parts.push(Part {
                     xform: crown.mul(&Mat4::translate(cx, 0.95, cz)),
-                    shape: Shape::Ellipsoid { rx: 0.55, ry: 0.95, rz: 0.55 },
+                    shape: Shape::Ellipsoid {
+                        rx: 0.55,
+                        ry: 0.95,
+                        rz: 0.55,
+                    },
                     color: GOLD,
                     cel_shaded: true,
                     glossy: true,
@@ -937,11 +1113,21 @@ fn build_parts(
             }
         }
         AccessoryKind::PartyHat => {
-            let hat = head.mul(&Mat4::translate(0.0, 4.2, 0.2)).mul(&Mat4::rot_z(-0.12));
-            for (hy, hr, col) in [(0.3f32, 2.1f32, 0xE64865), (1.5, 1.5, 0x4CC9F0), (2.6, 0.95, 0xF7D046)] {
+            let hat = head
+                .mul(&Mat4::translate(0.0, 4.2, 0.2))
+                .mul(&Mat4::rot_z(-0.12));
+            for (hy, hr, col) in [
+                (0.3f32, 2.1f32, 0xE64865),
+                (1.5, 1.5, 0x4CC9F0),
+                (2.6, 0.95, 0xF7D046),
+            ] {
                 parts.push(Part {
                     xform: hat.mul(&Mat4::translate(0.0, hy, 0.0)),
-                    shape: Shape::Ellipsoid { rx: hr, ry: 0.9, rz: hr },
+                    shape: Shape::Ellipsoid {
+                        rx: hr,
+                        ry: 0.9,
+                        rz: hr,
+                    },
                     color: col,
                     cel_shaded: true,
                     glossy: false,
@@ -950,7 +1136,11 @@ fn build_parts(
             }
             parts.push(Part {
                 xform: hat.mul(&Mat4::translate(0.0, 3.6, 0.0)),
-                shape: Shape::Ellipsoid { rx: 0.8, ry: 0.8, rz: 0.8 },
+                shape: Shape::Ellipsoid {
+                    rx: 0.8,
+                    ry: 0.8,
+                    rz: 0.8,
+                },
                 color: GLINT,
                 cel_shaded: true,
                 glossy: false,
@@ -974,7 +1164,11 @@ fn build_parts(
             .mul(&Mat4::rot_x(hip_angle));
         parts.push(Part {
             xform: hip,
-            shape: Shape::Capsule { a: [0.0, 0.0, 0.0], b: [0.0, -2.4, 0.0], r: 1.48 },
+            shape: Shape::Capsule {
+                a: [0.0, 0.0, 0.0],
+                b: [0.0, -2.4, 0.0],
+                r: 1.48,
+            },
             color: COAT,
             cel_shaded: true,
             glossy: false,
@@ -985,7 +1179,11 @@ fn build_parts(
             .mul(&Mat4::rot_x(knee_angle));
         parts.push(Part {
             xform: knee,
-            shape: Shape::Capsule { a: [0.0, 0.0, 0.0], b: [0.0, -2.1, 0.0], r: 1.32 },
+            shape: Shape::Capsule {
+                a: [0.0, 0.0, 0.0],
+                b: [0.0, -2.1, 0.0],
+                r: 1.32,
+            },
             color: COAT,
             cel_shaded: true,
             glossy: false,
@@ -994,7 +1192,11 @@ fn build_parts(
         let paw = knee.mul(&Mat4::translate(0.0, -2.65, 0.35));
         parts.push(Part {
             xform: paw,
-            shape: Shape::Ellipsoid { rx: 1.58, ry: 0.95, rz: 1.85 },
+            shape: Shape::Ellipsoid {
+                rx: 1.58,
+                ry: 0.95,
+                rz: 1.85,
+            },
             color: CREAM,
             cel_shaded: true,
             glossy: false,
@@ -1003,7 +1205,11 @@ fn build_parts(
         for tx in [-0.75f32, 0.0, 0.75] {
             parts.push(Part {
                 xform: paw.mul(&Mat4::translate(tx, -0.2, 1.5)),
-                shape: Shape::Ellipsoid { rx: 0.45, ry: 0.48, rz: 0.52 },
+                shape: Shape::Ellipsoid {
+                    rx: 0.45,
+                    ry: 0.48,
+                    rz: 0.52,
+                },
                 color: CREAM,
                 cel_shaded: true,
                 glossy: false,
@@ -1016,7 +1222,13 @@ fn build_parts(
     match p.prop {
         PropKind::Question => {
             let slot = Mat4::translate(8.5, 20.0, 6.0);
-            add_glyph(&mut parts, slot, &["###", "..#", ".##", ".#.", "...", ".#."], collar_color, 1.0);
+            add_glyph(
+                &mut parts,
+                slot,
+                &["###", "..#", ".##", ".#.", "...", ".#."],
+                collar_color,
+                1.0,
+            );
         }
         PropKind::Zzz => {
             let z = ["###", ".#.", "###"];
@@ -1057,7 +1269,11 @@ fn add_glyph(out: &mut Vec<Part>, slot: Mat4, rows: &[&str], color: u32, unit: f
                 let oy = ((h - 1.0) * 0.5 - ry as f32) * unit;
                 out.push(Part {
                     xform: slot.mul(&Mat4::translate(ox, oy, 0.0)),
-                    shape: Shape::Ellipsoid { rx: unit * 0.55, ry: unit * 0.55, rz: unit * 0.55 },
+                    shape: Shape::Ellipsoid {
+                        rx: unit * 0.55,
+                        ry: unit * 0.55,
+                        rz: unit * 0.55,
+                    },
                     color,
                     cel_shaded: false,
                     glossy: false,
@@ -1116,7 +1332,11 @@ pub fn draw(
 
     let sun = norm([0.38, 0.78, 0.50]);
     let view_dir = [0.0f32, sp, cp];
-    let half_vec = norm([sun[0] + view_dir[0], sun[1] + view_dir[1], sun[2] + view_dir[2]]);
+    let half_vec = norm([
+        sun[0] + view_dir[0],
+        sun[1] + view_dir[1],
+        sun[2] + view_dir[2],
+    ]);
     let time = frame as f32 / 60.0;
     let parts = build_parts(pose, collar, toy, accessory, asleep, time);
 
@@ -1130,7 +1350,11 @@ pub fn draw(
         let (center_local, bound_r) = match part.shape {
             Shape::Ellipsoid { rx, ry, rz } => ([0.0, 0.0, 0.0], rx.max(ry).max(rz)),
             Shape::Capsule { a, b, r } => {
-                let mid = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5];
+                let mid = [
+                    (a[0] + b[0]) * 0.5,
+                    (a[1] + b[1]) * 0.5,
+                    (a[2] + b[2]) * 0.5,
+                ];
                 let d = sub(b, a);
                 (mid, dot(d, d).sqrt() * 0.5 + r)
             }
@@ -1146,9 +1370,15 @@ pub fn draw(
         let max_y = ((sy + sr).ceil() as usize).min(h);
 
         let rd = [
-            part.xform.m[0][0] * ray_dir_world[0] + part.xform.m[1][0] * ray_dir_world[1] + part.xform.m[2][0] * ray_dir_world[2],
-            part.xform.m[0][1] * ray_dir_world[0] + part.xform.m[1][1] * ray_dir_world[1] + part.xform.m[2][1] * ray_dir_world[2],
-            part.xform.m[0][2] * ray_dir_world[0] + part.xform.m[1][2] * ray_dir_world[1] + part.xform.m[2][2] * ray_dir_world[2],
+            part.xform.m[0][0] * ray_dir_world[0]
+                + part.xform.m[1][0] * ray_dir_world[1]
+                + part.xform.m[2][0] * ray_dir_world[2],
+            part.xform.m[0][1] * ray_dir_world[0]
+                + part.xform.m[1][1] * ray_dir_world[1]
+                + part.xform.m[2][1] * ray_dir_world[2],
+            part.xform.m[0][2] * ray_dir_world[0]
+                + part.xform.m[1][2] * ray_dir_world[1]
+                + part.xform.m[2][2] * ray_dir_world[2],
         ];
 
         for py in min_y..max_y {
@@ -1177,14 +1407,17 @@ pub fn draw(
                         } else {
                             let t = (-b_q - disc.sqrt()) / a_q;
                             let hp = [ro[0] + rd[0] * t, ro[1] + rd[1] * t, ro[2] + rd[2] * t];
-                            let n_local = norm([hp[0] / (rx * rx), hp[1] / (ry * ry), hp[2] / (rz * rz)]);
+                            let n_local =
+                                norm([hp[0] / (rx * rx), hp[1] / (ry * ry), hp[2] / (rz * rz)]);
                             Some((t, n_local))
                         }
                     }
                     Shape::Capsule { a, b, r } => intersect_capsule(ro, rd, a, b, r),
                 };
 
-                let Some((t_hit, n_local)) = hit else { continue };
+                let Some((t_hit, n_local)) = hit else {
+                    continue;
+                };
                 let z_cam = Z_CAM_START - t_hit;
                 let idx = row + px;
                 if z_cam <= depth[idx] {
@@ -1209,7 +1442,11 @@ pub fn draw(
                     1.0
                 };
 
-                let spec = if part.glossy && dot(wn, half_vec) > 0.90 { 46.0 } else { 0.0 };
+                let spec = if part.glossy && dot(wn, half_vec) > 0.90 {
+                    46.0
+                } else {
+                    0.0
+                };
                 let cr = (((part.color >> 16) & 0xFF) as f32 * mult + spec).min(255.0) as u32;
                 let cg = (((part.color >> 8) & 0xFF) as f32 * mult + spec).min(255.0) as u32;
                 let cb = ((part.color & 0xFF) as f32 * mult + spec).min(255.0) as u32;
@@ -1265,7 +1502,11 @@ fn intersect_capsule(ro: Vec3, rd: Vec3, pa: Vec3, pb: Vec3, r: f32) -> Option<(
         let h_s = b_s * b_s - c_s;
         if h_s >= 0.0 {
             let t_s = -b_s - h_s.sqrt();
-            let hp = [ro[0] + rd[0] * t_s, ro[1] + rd[1] * t_s, ro[2] + rd[2] * t_s];
+            let hp = [
+                ro[0] + rd[0] * t_s,
+                ro[1] + rd[1] * t_s,
+                ro[2] + rd[2] * t_s,
+            ];
             let cap_c = if y <= 0.0 { pa } else { pb };
             return Some((t_s, norm(sub(hp, cap_c))));
         }
@@ -1277,7 +1518,11 @@ fn intersect_capsule(ro: Vec3, rd: Vec3, pa: Vec3, pb: Vec3, r: f32) -> Option<(
             let h_s = b_s * b_s - c_s;
             if h_s >= 0.0 {
                 let t_s = -b_s - h_s.sqrt();
-                let hp = [ro[0] + rd[0] * t_s, ro[1] + rd[1] * t_s, ro[2] + rd[2] * t_s];
+                let hp = [
+                    ro[0] + rd[0] * t_s,
+                    ro[1] + rd[1] * t_s,
+                    ro[2] + rd[2] * t_s,
+                ];
                 return Some((t_s, norm(sub(hp, cap_c))));
             }
         }

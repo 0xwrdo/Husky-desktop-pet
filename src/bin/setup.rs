@@ -30,11 +30,11 @@ static SPRITE_IDLE: &[u8] = include_bytes!("../../assets/sprites/idle.png");
 static SPRITE_HAPPY: &[u8] = include_bytes!("../../assets/sprites/happy.png");
 static APP_ICON_PNG: &[u8] = include_bytes!("../../assets/app_icon.png");
 
-const WIN_W: u32 = 620;
-const WIN_H: u32 = 490;
+const WIN_W: u32 = 680;
+const WIN_H: u32 = 548;
 const APP_NAME: &str = "HuskyDesktopPet";
 const DISPLAY_NAME: &str = "Husky Desktop Pet";
-const APP_VERSION: &str = "1.0.0";
+const APP_VERSION: &str = "2.0.0";
 
 #[derive(Clone, Debug)]
 struct InstallOpts {
@@ -148,7 +148,7 @@ impl SetupApp {
         let already = existing.exists();
         let mut logs = VecDeque::new();
         logs.push_back(format!("INSTALL PATH: {}", install_dir.display()));
-        logs.push_back("INCLUDES APP + OLLAMA + QWEN2.5:7B + HUSKY-BRAIN + MCP".into());
+        logs.push_back("INCLUDES APP + OLLAMA + QWEN3.5:9B + HUSKY-BRAIN + MCP".into());
         Self {
             window: None,
             surface: None,
@@ -223,23 +223,43 @@ impl SetupApp {
 
     fn checkbox_rects(&self, s: f32) -> [Rect; 5] {
         let x = (28.0 * s) as i32;
-        let w = (WIN_W as f32 * s) as i32 - x * 2;
+        let w = ((WIN_W as f32 * s) as i32) - x * 2;
         let h = (26.0 * s) as i32;
-        let y0 = (138.0 * s) as i32;
+        let y0 = (128.0 * s) as i32;
         let step = (30.0 * s) as i32;
         [
             Rect { x, y: y0, w, h },
-            Rect { x, y: y0 + step, w, h },
-            Rect { x, y: y0 + step * 2, w, h },
-            Rect { x, y: y0 + step * 3, w, h },
-            Rect { x, y: y0 + step * 4, w, h },
+            Rect {
+                x,
+                y: y0 + step,
+                w,
+                h,
+            },
+            Rect {
+                x,
+                y: y0 + step * 2,
+                w,
+                h,
+            },
+            Rect {
+                x,
+                y: y0 + step * 3,
+                w,
+                h,
+            },
+            Rect {
+                x,
+                y: y0 + step * 4,
+                w,
+                h,
+            },
         ]
     }
 
     fn primary_btn_rect(&self, s: f32) -> Rect {
         Rect {
             x: ((WIN_W as f32 - 238.0) * s) as i32,
-            y: ((WIN_H as f32 - 54.0) * s) as i32,
+            y: ((WIN_H as f32 - 52.0) * s) as i32,
             w: (210.0 * s) as i32,
             h: (36.0 * s) as i32,
         }
@@ -248,7 +268,7 @@ impl SetupApp {
     fn secondary_btn_rect(&self, s: f32) -> Rect {
         Rect {
             x: (28.0 * s) as i32,
-            y: ((WIN_H as f32 - 54.0) * s) as i32,
+            y: ((WIN_H as f32 - 52.0) * s) as i32,
             w: (146.0 * s) as i32,
             h: (36.0 * s) as i32,
         }
@@ -266,7 +286,9 @@ impl SetupApp {
         let boxes = self.checkbox_rects(s);
         let pbtn = self.primary_btn_rect(s);
         let sbtn = self.secondary_btn_rect(s);
-        let Some(surface) = &mut self.surface else { return };
+        let Some(surface) = &mut self.surface else {
+            return;
+        };
         let (Some(nzw), Some(nzh)) = (NonZeroU32::new(w as u32), NonZeroU32::new(h as u32)) else {
             return;
         };
@@ -280,7 +302,16 @@ impl SetupApp {
         // Background
         buf.fill(0xFF0F172A);
         // Header band
-        fill_rect(&mut buf, w, h, 0, 0, w as i32, (116.0 * s) as i32, 0xFF1E293B);
+        fill_rect(
+            &mut buf,
+            w,
+            h,
+            0,
+            0,
+            w as i32,
+            (116.0 * s) as i32,
+            0xFF1E293B,
+        );
         fill_rect(
             &mut buf,
             w,
@@ -312,17 +343,19 @@ impl SetupApp {
         );
 
         let text_x = (128.0 * s) as i32;
-        draw_text(
+        let max_hdr_x = w as i32 - (16.0 * s) as i32;
+        draw_text_bounded(
             &mut buf,
             w,
             h,
             text_x,
-            (24.0 * s) as i32,
+            (22.0 * s) as i32,
             (2.4 * s).max(2.0),
             0xFFF8FAFC,
-            "HUSKY DESKTOP PET",
+            "HUSKY DESKTOP PET V2",
+            max_hdr_x,
         );
-        draw_text(
+        draw_text_bounded(
             &mut buf,
             w,
             h,
@@ -331,16 +364,18 @@ impl SetupApp {
             (1.4 * s).max(1.0),
             0xFF38BDF8,
             "LOCAL AI PET + OLLAMA + MCP SETUP",
+            max_hdr_x,
         );
-        draw_text(
+        draw_text_bounded(
             &mut buf,
             w,
             h,
             text_x,
-            (76.0 * s) as i32,
+            (78.0 * s) as i32,
             (1.15 * s).max(1.0),
             0xFF94A3B8,
-            "BUNDLES APP + OLLAMA + QWEN2.5:7B + HUSKY-BRAIN",
+            "BUNDLES APP + OLLAMA + QWEN3.5:9B + HUSKY-BRAIN",
+            max_hdr_x,
         );
 
         // Checkboxes
@@ -349,15 +384,14 @@ impl SetupApp {
             (self.opts.auto_start, "START AUTOMATICALLY WITH WINDOWS"),
             (
                 self.opts.install_ai,
-                "INSTALL OLLAMA + QWEN2.5:7B + HUSKY-BRAIN",
+                "INSTALL OLLAMA + QWEN3.5:9B + HUSKY-BRAIN",
             ),
-            (
-                self.opts.setup_mcp,
-                "CONFIGURE MCP TOOLS (FILES + BROWSER)",
-            ),
+            (self.opts.setup_mcp, "CONFIGURE MCP TOOLS (FILES + BROWSER)"),
             (self.opts.launch_after, "LAUNCH HUSKY PET WHEN FINISHED"),
         ];
         let locked = self.phase == Phase::Installing;
+        let cb_scale = (1.45 * s).max(1.0);
+        let cb_sc_int = cb_scale.round().max(1.0) as i32;
         for (idx, (checked, label)) in labels.iter().enumerate() {
             let r = &boxes[idx];
             let hovered = !locked
@@ -395,25 +429,32 @@ impl SetupApp {
                 );
             }
             let text_col = if locked { 0xFF64748B } else { 0xFFE2E8F0 };
-            draw_text(
+            let text_y = r.y + (r.h - (font::GLYPH_H as i32 * cb_sc_int)) / 2;
+            draw_text_bounded(
                 &mut buf,
                 w,
                 h,
                 cb_x + cb_sz + (12.0 * s) as i32,
-                r.y + (8.0 * s) as i32,
-                (1.5 * s).max(1.0),
+                text_y,
+                cb_scale,
                 text_col,
                 label,
+                r.x + r.w - (8.0 * s) as i32,
             );
         }
 
-        // Progress & Status panel
+        // Progress & Status panel (dynamically sized to stay above action buttons with clean margins)
         let panel_x = (28.0 * s) as i32;
-        let panel_y = (296.0 * s) as i32;
+        let panel_y = (290.0 * s) as i32;
         let panel_w = w as i32 - panel_x * 2;
-        let panel_h = (128.0 * s) as i32;
-        fill_rect(&mut buf, w, h, panel_x, panel_y, panel_w, panel_h, 0xFF0B1120);
-        stroke_rect(&mut buf, w, h, panel_x, panel_y, panel_w, panel_h, 0xFF334155);
+        let panel_bottom = pbtn.y - (16.0 * s) as i32;
+        let panel_h = (panel_bottom - panel_y).max((120.0 * s) as i32);
+        fill_rect(
+            &mut buf, w, h, panel_x, panel_y, panel_w, panel_h, 0xFF0B1120,
+        );
+        stroke_rect(
+            &mut buf, w, h, panel_x, panel_y, panel_w, panel_h, 0xFF334155,
+        );
 
         let status_col = match self.phase {
             Phase::Done | Phase::Uninstalled => 0xFF4ADE80,
@@ -421,22 +462,24 @@ impl SetupApp {
             Phase::Installing => 0xFF38BDF8,
             Phase::Ready => 0xFFE2E8F0,
         };
-        draw_text(
+        let bar_x = panel_x + (12.0 * s) as i32;
+        let bar_w = panel_w - (24.0 * s) as i32;
+        let panel_right = bar_x + bar_w;
+        draw_text_bounded(
             &mut buf,
             w,
             h,
-            panel_x + (12.0 * s) as i32,
+            bar_x,
             panel_y + (10.0 * s) as i32,
-            (1.45 * s).max(1.0),
+            (1.4 * s).max(1.0),
             status_col,
-            &self.status,
+            &fit_text_for_width(&self.status, bar_w, (1.4 * s).max(1.0)),
+            panel_right,
         );
 
         // Progress bar
-        let bar_x = panel_x + (12.0 * s) as i32;
-        let bar_y = panel_y + (32.0 * s) as i32;
-        let bar_w = panel_w - (24.0 * s) as i32;
-        let bar_h = (14.0 * s) as i32;
+        let bar_y = panel_y + (34.0 * s) as i32;
+        let bar_h = (12.0 * s) as i32;
         fill_rect(&mut buf, w, h, bar_x, bar_y, bar_w, bar_h, 0xFF1E293B);
         let fill_w = ((bar_w as f32) * self.progress.clamp(0.0, 1.0)).round() as i32;
         if fill_w > 0 {
@@ -448,20 +491,32 @@ impl SetupApp {
             fill_rect(&mut buf, w, h, bar_x, bar_y, fill_w, bar_h, bar_col);
         }
 
-        // Log lines
-        let mut ly = bar_y + (22.0 * s) as i32;
-        for line in &self.logs {
-            draw_text(
+        // Log lines fitted cleanly inside panel bounds (no right or bottom overflow)
+        let log_scale = (1.15 * s).max(1.0);
+        let log_sc_int = log_scale.round().max(1.0) as i32;
+        let line_step = font::GLYPH_H as i32 * log_sc_int + (6.0 * s).round() as i32;
+        let mut ly = bar_y + bar_h + (12.0 * s) as i32;
+        let max_ly = panel_y + panel_h - (8.0 * s) as i32 - font::GLYPH_H as i32 * log_sc_int;
+        let max_lines = if line_step > 0 && max_ly >= ly {
+            ((max_ly - ly) / line_step + 1) as usize
+        } else {
+            0
+        };
+        let skip_n = self.logs.len().saturating_sub(max_lines);
+        for line in self.logs.iter().skip(skip_n) {
+            let fitted = fit_text_for_width(line, bar_w, log_scale);
+            draw_text_bounded(
                 &mut buf,
                 w,
                 h,
                 bar_x,
                 ly,
-                (1.25 * s).max(1.0),
+                log_scale,
                 0xFF94A3B8,
-                line,
+                &fitted,
+                panel_right,
             );
-            ly += (14.0 * s) as i32;
+            ly += line_step;
         }
 
         // Action buttons
@@ -495,13 +550,12 @@ impl SetupApp {
             Phase::Uninstalled => ("CLOSE", if p_hover { 0xFF475569 } else { 0xFF334155 }),
         };
         fill_rect(&mut buf, w, h, pbtn.x, pbtn.y, pbtn.w, pbtn.h, p_bg);
-        draw_text(
+        draw_text_centered(
             &mut buf,
             w,
             h,
-            pbtn.x + (16.0 * s) as i32,
-            pbtn.y + (12.0 * s) as i32,
-            (1.6 * s).max(1.0),
+            &pbtn,
+            (1.5 * s).max(1.0),
             0xFFFFFFFF,
             p_label,
         );
@@ -520,13 +574,12 @@ impl SetupApp {
             let s_bg = if s_hover { 0xFF475569 } else { 0xFF1E293B };
             fill_rect(&mut buf, w, h, sbtn.x, sbtn.y, sbtn.w, sbtn.h, s_bg);
             stroke_rect(&mut buf, w, h, sbtn.x, sbtn.y, sbtn.w, sbtn.h, 0xFF475569);
-            draw_text(
+            draw_text_centered(
                 &mut buf,
                 w,
                 h,
-                sbtn.x + (18.0 * s) as i32,
-                sbtn.y + (12.0 * s) as i32,
-                (1.5 * s).max(1.0),
+                &sbtn,
+                (1.45 * s).max(1.0),
                 0xFFE2E8F0,
                 s_label,
             );
@@ -618,7 +671,9 @@ impl ApplicationHandler<WorkerMsg> for SetupApp {
                 button: MouseButton::Left,
                 ..
             } => {
-                let Some((cx, cy)) = self.cursor_pos else { return };
+                let Some((cx, cy)) = self.cursor_pos else {
+                    return;
+                };
                 let s = self
                     .window
                     .as_ref()
@@ -745,11 +800,11 @@ async fn run_install(
 
         let existing_models = list_ollama_models(&http).await;
 
-        if !has_model(&existing_models, "qwen2.5:7b") {
-            pull_ollama_model(&http, "qwen2.5:7b", 0.35, 0.72, &proxy).await?;
+        if !has_model(&existing_models, "qwen3.5:9b") {
+            pull_ollama_model(&http, "qwen3.5:9b", 0.35, 0.72, &proxy).await?;
         } else {
-            emit(&proxy, 0.72, "QWEN2.5:7B ALREADY INSTALLED");
-            log(&proxy, "SKIPPED PULL: QWEN2.5:7B PRESENT");
+            emit(&proxy, 0.72, "QWEN3.5:9B ALREADY INSTALLED");
+            log(&proxy, "SKIPPED PULL: QWEN3.5:9B PRESENT");
         }
 
         if !has_model(&existing_models, "qwen2.5:3b") {
@@ -780,6 +835,9 @@ async fn run_install(
             return Err(format!("ollama create husky-brain failed: {err}"));
         }
         log(&proxy, "TUNED HUSKY-BRAIN MODEL READY");
+
+        // Optional human-grade Kokoro ONNX neural voice setup (non-fatal if Python is absent)
+        ensure_kokoro_voice(&http, &proxy).await;
     }
 
     emit(&proxy, 0.96, "CREATING SHORTCUTS & UNINSTALLER...");
@@ -817,10 +875,7 @@ async fn write_portable_mcp_config(
         log(proxy, format!("MCP NODE READY: {n}"));
         (n, npx, !enabled)
     } else {
-        log(
-            proxy,
-            "MCP TOOLS DISABLED (INSTALL NODE.JS LTS TO ENABLE)",
-        );
+        log(proxy, "MCP TOOLS DISABLED (INSTALL NODE.JS LTS TO ENABLE)");
         ("node".into(), "npx".into(), true)
     };
 
@@ -838,7 +893,12 @@ async fn write_portable_mcp_config(
     };
 
     let pw_args = if npx_js != "npx" {
-        json!([npx_js, "--yes", "@playwright/mcp@latest", "--browser=msedge"])
+        json!([
+            npx_js,
+            "--yes",
+            "@playwright/mcp@latest",
+            "--browser=msedge"
+        ])
     } else {
         json!([])
     };
@@ -900,7 +960,10 @@ async fn ensure_ollama(
     }
 
     emit(proxy, 0.22, "DOWNLOADING OLLAMA INSTALLER...");
-    log(proxy, "FETCHING HTTPS://OLLAMA.COM/DOWNLOAD/OLLAMASETUP.EXE");
+    log(
+        proxy,
+        "FETCHING HTTPS://OLLAMA.COM/DOWNLOAD/OLLAMASETUP.EXE",
+    );
     let installer_path = std::env::temp_dir().join("OllamaSetup.exe");
     let mut resp = http
         .get("https://ollama.com/download/OllamaSetup.exe")
@@ -908,7 +971,10 @@ async fn ensure_ollama(
         .await
         .map_err(|e| format!("Failed downloading OllamaSetup.exe: {e}"))?;
     if !resp.status().is_success() {
-        return Err(format!("Ollama download failed with status {}", resp.status()));
+        return Err(format!(
+            "Ollama download failed with status {}",
+            resp.status()
+        ));
     }
     let total = resp.content_length().unwrap_or(0);
     let mut downloaded: u64 = 0;
@@ -963,6 +1029,55 @@ async fn ensure_ollama(
     })
 }
 
+async fn ensure_kokoro_voice(http: &reqwest::Client, proxy: &EventLoopProxy<WorkerMsg>) {
+    let has_py = hidden_cmd("python", &["--version"]).await.is_ok();
+    if !has_py {
+        return;
+    }
+    emit(proxy, 0.94, "SETTING UP NATURAL KOKORO VOICE...");
+    let _ = hidden_cmd(
+        "python",
+        &[
+            "-m",
+            "pip",
+            "install",
+            "--user",
+            "--quiet",
+            "kokoro-onnx",
+            "soundfile",
+        ],
+    )
+    .await;
+    let voice_dir = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("C:\\Users\\Public"))
+        .join("HuskyVoice");
+    let _ = tokio::fs::create_dir_all(&voice_dir).await;
+    for (fname, url) in [
+        (
+            "kokoro-v1.0.int8.onnx",
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx",
+        ),
+        (
+            "voices-v1.0.bin",
+            "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+        ),
+    ] {
+        let dest = voice_dir.join(fname);
+        if dest.exists() {
+            continue;
+        }
+        if let Ok(resp) = http.get(url).send().await {
+            if resp.status().is_success() {
+                if let Ok(bytes) = resp.bytes().await {
+                    let _ = tokio::fs::write(&dest, &bytes).await;
+                }
+            }
+        }
+    }
+    log(proxy, "NATURAL VOICE READY (KOKORO ONNX)");
+}
+
 fn find_ollama_exe() -> Option<PathBuf> {
     if let Some(la) = std::env::var_os("LOCALAPPDATA") {
         let p = PathBuf::from(la).join("Programs\\Ollama\\ollama.exe");
@@ -992,7 +1107,12 @@ async fn ensure_ollama_serving(
     ollama_exe: &Path,
     proxy: &EventLoopProxy<WorkerMsg>,
 ) -> Result<(), String> {
-    if http.get("http://localhost:11434/api/tags").send().await.is_ok() {
+    if http
+        .get("http://localhost:11434/api/tags")
+        .send()
+        .await
+        .is_ok()
+    {
         return Ok(());
     }
     emit(proxy, 0.33, "STARTING OLLAMA SERVICE...");
@@ -1008,11 +1128,18 @@ async fn ensure_ollama_serving(
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
     }
-    let _ = cmd.spawn().map_err(|e| format!("Failed starting ollama serve: {e}"))?;
+    let _ = cmd
+        .spawn()
+        .map_err(|e| format!("Failed starting ollama serve: {e}"))?;
 
     for _ in 0..30 {
         tokio::time::sleep(Duration::from_millis(500)).await;
-        if http.get("http://localhost:11434/api/tags").send().await.is_ok() {
+        if http
+            .get("http://localhost:11434/api/tags")
+            .send()
+            .await
+            .is_ok()
+        {
             return Ok(());
         }
     }
@@ -1078,7 +1205,10 @@ async fn pull_ollama_model(
                 if let Some(err) = val.get("error").and_then(Value::as_str) {
                     return Err(format!("Ollama pull error ({model}): {err}"));
                 }
-                let st = val.get("status").and_then(Value::as_str).unwrap_or("pulling");
+                let st = val
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("pulling");
                 let comp = val.get("completed").and_then(Value::as_u64).unwrap_or(0);
                 let tot = val.get("total").and_then(Value::as_u64).unwrap_or(0);
                 if tot > 0 {
@@ -1099,7 +1229,11 @@ async fn pull_ollama_model(
                     emit(
                         proxy,
                         p_start,
-                        &format!("{}: {}", model.to_ascii_uppercase(), st.to_ascii_uppercase()),
+                        &format!(
+                            "{}: {}",
+                            model.to_ascii_uppercase(),
+                            st.to_ascii_uppercase()
+                        ),
                     );
                 }
             }
@@ -1130,15 +1264,116 @@ async fn create_windows_integration(
 
     let uninst = install_dir.join("Uninstall-HuskyPet.exe");
     let uninst_cmd = format!("\"{}\" --uninstall", uninst.display());
-    let uninst_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\HuskyDesktopPet";
-    let _ = hidden_cmd("reg", &["add", uninst_key, "/v", "DisplayName", "/d", DISPLAY_NAME, "/f"]).await;
-    let _ = hidden_cmd("reg", &["add", uninst_key, "/v", "DisplayVersion", "/d", APP_VERSION, "/f"]).await;
-    let _ = hidden_cmd("reg", &["add", uninst_key, "/v", "Publisher", "/d", "HuskyDesktopPet", "/f"]).await;
-    let _ = hidden_cmd("reg", &["add", uninst_key, "/v", "UninstallString", "/d", &uninst_cmd, "/f"]).await;
-    let _ = hidden_cmd("reg", &["add", uninst_key, "/v", "InstallLocation", "/d", &install_dir.to_string_lossy(), "/f"]).await;
-    let _ = hidden_cmd("reg", &["add", uninst_key, "/v", "DisplayIcon", "/d", &exe_path.to_string_lossy(), "/f"]).await;
-    let _ = hidden_cmd("reg", &["add", uninst_key, "/v", "NoModify", "/t", "REG_DWORD", "/d", "1", "/f"]).await;
-    let _ = hidden_cmd("reg", &["add", uninst_key, "/v", "NoRepair", "/t", "REG_DWORD", "/d", "1", "/f"]).await;
+    let uninst_key =
+        "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\HuskyDesktopPet";
+    let _ = hidden_cmd(
+        "reg",
+        &[
+            "add",
+            uninst_key,
+            "/v",
+            "DisplayName",
+            "/d",
+            DISPLAY_NAME,
+            "/f",
+        ],
+    )
+    .await;
+    let _ = hidden_cmd(
+        "reg",
+        &[
+            "add",
+            uninst_key,
+            "/v",
+            "DisplayVersion",
+            "/d",
+            APP_VERSION,
+            "/f",
+        ],
+    )
+    .await;
+    let _ = hidden_cmd(
+        "reg",
+        &[
+            "add",
+            uninst_key,
+            "/v",
+            "Publisher",
+            "/d",
+            "HuskyDesktopPet",
+            "/f",
+        ],
+    )
+    .await;
+    let _ = hidden_cmd(
+        "reg",
+        &[
+            "add",
+            uninst_key,
+            "/v",
+            "UninstallString",
+            "/d",
+            &uninst_cmd,
+            "/f",
+        ],
+    )
+    .await;
+    let _ = hidden_cmd(
+        "reg",
+        &[
+            "add",
+            uninst_key,
+            "/v",
+            "InstallLocation",
+            "/d",
+            &install_dir.to_string_lossy(),
+            "/f",
+        ],
+    )
+    .await;
+    let _ = hidden_cmd(
+        "reg",
+        &[
+            "add",
+            uninst_key,
+            "/v",
+            "DisplayIcon",
+            "/d",
+            &exe_path.to_string_lossy(),
+            "/f",
+        ],
+    )
+    .await;
+    let _ = hidden_cmd(
+        "reg",
+        &[
+            "add",
+            uninst_key,
+            "/v",
+            "NoModify",
+            "/t",
+            "REG_DWORD",
+            "/d",
+            "1",
+            "/f",
+        ],
+    )
+    .await;
+    let _ = hidden_cmd(
+        "reg",
+        &[
+            "add",
+            uninst_key,
+            "/v",
+            "NoRepair",
+            "/t",
+            "REG_DWORD",
+            "/d",
+            "1",
+            "/f",
+        ],
+    )
+    .await;
 
     let run_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     if opts.auto_start {
@@ -1158,7 +1393,11 @@ async fn make_shortcut(lnk: &Path, target: &Path, workdir: &Path) -> Result<(), 
         workdir.to_string_lossy().replace('\'', "''"),
         DISPLAY_NAME
     );
-    hidden_cmd("powershell", &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps]).await?;
+    hidden_cmd(
+        "powershell",
+        &["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps],
+    )
+    .await?;
     Ok(())
 }
 
@@ -1171,11 +1410,13 @@ fn run_uninstall(proxy: &EventLoopProxy<WorkerMsg>) -> Result<(), String> {
         let _ = hidden_cmd("taskkill", &["/F", "/IM", "minecraft-dog-pet.exe"]).await;
         let run_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
         let _ = hidden_cmd("reg", &["delete", run_key, "/v", APP_NAME, "/f"]).await;
-        let uninst_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\HuskyDesktopPet";
+        let uninst_key =
+            "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\HuskyDesktopPet";
         let _ = hidden_cmd("reg", &["delete", uninst_key, "/f"]).await;
 
         if let Some(ad) = std::env::var_os("APPDATA") {
-            let sm = PathBuf::from(ad).join("Microsoft\\Windows\\Start Menu\\Programs\\Husky Desktop Pet.lnk");
+            let sm = PathBuf::from(ad)
+                .join("Microsoft\\Windows\\Start Menu\\Programs\\Husky Desktop Pet.lnk");
             let _ = tokio::fs::remove_file(sm).await;
         }
         if let Some(up) = std::env::var_os("USERPROFILE") {
@@ -1185,7 +1426,13 @@ fn run_uninstall(proxy: &EventLoopProxy<WorkerMsg>) -> Result<(), String> {
 
         let dir = default_install_dir();
         if dir.exists() {
-            for f in ["minecraft-dog-pet.exe", "Modelfile", "SKILL.md", "README.md", "mcp-servers.json"] {
+            for f in [
+                "minecraft-dog-pet.exe",
+                "Modelfile",
+                "SKILL.md",
+                "README.md",
+                "mcp-servers.json",
+            ] {
                 let _ = tokio::fs::remove_file(dir.join(f)).await;
             }
             let _ = tokio::fs::remove_dir(&dir).await;
@@ -1296,7 +1543,41 @@ fn blit_sprite(
     }
 }
 
-fn draw_text(
+fn fit_text_for_width(text: &str, max_px: i32, scale: f32) -> String {
+    let sc = scale.round().max(1.0) as i32;
+    let adv = (font::GLYPH_W as i32 + 1) * sc;
+    let max_chars = ((max_px.max(adv)) / adv.max(1)) as usize;
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max_chars || max_chars < 6 {
+        return text.to_string();
+    }
+    let keep_head = (max_chars - 3) / 2;
+    let keep_tail = max_chars - 3 - keep_head;
+    let head: String = chars[..keep_head].iter().collect();
+    let tail: String = chars[chars.len() - keep_tail..].iter().collect();
+    format!("{head}...{tail}")
+}
+
+fn draw_text_centered(
+    buf: &mut [u32],
+    bw: usize,
+    bh: usize,
+    rect: &Rect,
+    scale: f32,
+    col: u32,
+    text: &str,
+) {
+    let sc = scale.round().max(1.0) as i32;
+    let adv = (font::GLYPH_W as i32 + 1) * sc;
+    let count = text.chars().count() as i32;
+    let tw = (count * adv - sc).max(0);
+    let th = font::GLYPH_H as i32 * sc;
+    let tx = rect.x + (rect.w - tw) / 2;
+    let ty = rect.y + (rect.h - th) / 2;
+    draw_text_bounded(buf, bw, bh, tx, ty, scale, col, text, rect.x + rect.w - 4);
+}
+
+fn draw_text_bounded(
     buf: &mut [u32],
     bw: usize,
     bh: usize,
@@ -1305,11 +1586,17 @@ fn draw_text(
     scale: f32,
     col: u32,
     text: &str,
+    max_right_x: i32,
 ) {
     let sc = scale.round().max(1.0) as i32;
     let adv = (font::GLYPH_W as i32 + 1) * sc;
+    let glyph_w = font::GLYPH_W as i32 * sc;
+    let limit = max_right_x.min(bw as i32 - 4);
     let mut cx = x;
     for ch in text.chars() {
+        if cx + glyph_w > limit {
+            break;
+        }
         let rows = font::glyph(ch);
         for (ry, bits) in rows.iter().enumerate() {
             for rx in 0..font::GLYPH_W {
@@ -1328,9 +1615,6 @@ fn draw_text(
             }
         }
         cx += adv;
-        if cx + adv >= bw as i32 - 8 {
-            break;
-        }
     }
 }
 

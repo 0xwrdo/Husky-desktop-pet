@@ -9,6 +9,7 @@ mod husky2d;
 mod llm;
 mod mcp;
 mod pet;
+mod voice;
 
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -18,9 +19,9 @@ use softbuffer::{Context, Surface};
 use tokio::sync::mpsc;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::keyboard::{Key, NamedKey};
+use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
 
@@ -28,13 +29,21 @@ use crate::actions::PetEffect;
 use crate::audio::BarkPlayer;
 use crate::llm::OllamaClient;
 use crate::pet::{DogStyle, PetRenderer, PetState, ToyKind};
+use crate::voice::{JarvisVoice, WakeEvent, WakeListener};
 
-const WIN_W: u32 = 460;
-const WIN_H: u32 = 400;
+const WIN_W: u32 = 560;
+const WIN_H: u32 = 520;
 
 #[derive(Debug)]
 enum LlmRequest {
-    Chat(String),
+    Chat {
+        gen: u64,
+        text: String,
+        image_b64: Option<String>,
+        desktop_ctx: Option<String>,
+        auto_screen_read: bool,
+    },
+    ClearHistory,
     AutoDecide {
         rooms: String,
         recent: String,
@@ -46,8 +55,10 @@ enum LlmRequest {
 
 #[derive(Debug)]
 enum UserEvent {
-    LlmReply(Result<(String, Vec<PetEffect>), String>),
+    LlmSentence(u64, String),
+    LlmReply(u64, Result<(String, Vec<PetEffect>, bool), String>),
     AutoDecision(Result<Vec<PetEffect>, String>),
+    Wake(WakeEvent),
 }
 
 struct App {
@@ -55,11 +66,19 @@ struct App {
     surface: Option<Surface<Rc<Window>, Rc<Window>>>,
     pet: PetRenderer,
     bark: BarkPlayer,
+    voice: JarvisVoice,
+    wake: WakeListener,
+    wake_enabled: bool,
+    voice_listening: bool,
+    last_tts_speaking: bool,
+    timers: Vec<(Instant, String)>,
+    chat_gen: u64,
     prompt_tx: mpsc::UnboundedSender<LlmRequest>,
     cursor_pos: Option<PhysicalPosition<f64>>,
     press_pos: Option<PhysicalPosition<f64>>,
     left_down: bool,
-    last_region_state: (bool, bool),
+    modifiers: ModifiersState,
+    last_region_state: (bool, bool, bool),
     cursor_over_pet: bool,
     hover_frames: u32,
     follow_cursor: bool,
@@ -89,17 +108,33 @@ struct App {
 }
 
 impl App {
-    fn new(prompt_tx: mpsc::UnboundedSender<LlmRequest>) -> Self {
+    fn new(prompt_tx: mpsc::UnboundedSender<LlmRequest>, proxy: EventLoopProxy<UserEvent>) -> Self {
+        let wake_proxy = proxy.clone();
+        let wake = WakeListener::start(move |ev| {
+            let _ = wake_proxy.send_event(UserEvent::Wake(ev));
+        });
+        let mut pet = PetRenderer::new();
+        let brain = actions::load_brain_config();
+        pet.use_free_api = brain.use_free_api;
+        pet.free_api_status = format_api_status(&brain.api_key);
         Self {
             window: None,
             surface: None,
-            pet: PetRenderer::new(),
+            pet,
             bark: BarkPlayer::new(),
+            voice: JarvisVoice::new(),
+            wake,
+            wake_enabled: true,
+            voice_listening: false,
+            last_tts_speaking: false,
+            timers: Vec::new(),
+            chat_gen: 0,
             prompt_tx,
             cursor_pos: None,
             press_pos: None,
             left_down: false,
-            last_region_state: (false, true),
+            modifiers: ModifiersState::empty(),
+            last_region_state: (false, true, false),
             cursor_over_pet: false,
             hover_frames: 0,
             follow_cursor: false,
@@ -170,8 +205,7 @@ impl App {
                         let ms = m.size();
                         let mscale = m.scale_factor();
                         let min_x = mp.x as f64;
-                        let max_x =
-                            (mp.x + ms.width as i32) as f64 - (WIN_W as f64 * mscale);
+                        let max_x = (mp.x + ms.width as i32) as f64 - (WIN_W as f64 * mscale);
                         tx >= min_x && tx <= max_x.max(min_x)
                     });
                 if let Some(m) = target_mon {
@@ -184,7 +218,9 @@ impl App {
                     let max_y = (mpos.y + msize.height as i32) as f64
                         - (WIN_H as f64 - 26.5) * mscale
                         - 4.0 * mscale;
-                    if (max_y - cur_y).abs() < 80.0 * mscale || mon.as_ref().map(|c| c.position()) != Some(mpos) {
+                    if (max_y - cur_y).abs() < 80.0 * mscale
+                        || mon.as_ref().map(|c| c.position()) != Some(mpos)
+                    {
                         ty = max_y;
                     }
                 } else if let Some(m) = mon {
@@ -220,7 +256,11 @@ impl App {
                 return;
             }
         }
-        let scale = self.window.as_ref().map(|w| w.scale_factor()).unwrap_or(1.0);
+        let scale = self
+            .window
+            .as_ref()
+            .map(|w| w.scale_factor())
+            .unwrap_or(1.0);
         self.jump_vel_y = -680.0 * scale;
         self.jump_offset_y = -0.1;
         self.pet.frame = 0;
@@ -248,8 +288,7 @@ impl App {
                         let ms = m.size();
                         let mscale = m.scale_factor();
                         let min_x = mp.x as f64;
-                        let max_x =
-                            (mp.x + ms.width as i32) as f64 - (WIN_W as f64 * mscale);
+                        let max_x = (mp.x + ms.width as i32) as f64 - (WIN_W as f64 * mscale);
                         tx >= min_x && tx <= max_x.max(min_x)
                     });
                 if let Some(m) = target_mon {
@@ -262,7 +301,9 @@ impl App {
                     let max_y = (mpos.y + msize.height as i32) as f64
                         - (WIN_H as f64 - 26.5) * mscale
                         - 4.0 * mscale;
-                    if (max_y - cur_y).abs() < 80.0 * mscale || mon.as_ref().map(|c| c.position()) != Some(mpos) {
+                    if (max_y - cur_y).abs() < 80.0 * mscale
+                        || mon.as_ref().map(|c| c.position()) != Some(mpos)
+                    {
                         ty = max_y;
                     }
                 } else if let Some(m) = mon {
@@ -298,7 +339,11 @@ impl App {
                 return;
             }
         }
-        let scale = self.window.as_ref().map(|w| w.scale_factor()).unwrap_or(1.0);
+        let scale = self
+            .window
+            .as_ref()
+            .map(|w| w.scale_factor())
+            .unwrap_or(1.0);
         self.jump_vel_y = -680.0 * scale;
         self.jump_offset_y = -0.1;
         self.pet.frame = 0;
@@ -352,8 +397,12 @@ impl App {
     }
 
     fn jump_to_app(&mut self, query: &str, then_state: Option<PetState>, from_user: bool) -> bool {
-        let Some(w) = self.window.clone() else { return false };
-        let Ok(win_pos) = w.outer_position() else { return false };
+        let Some(w) = self.window.clone() else {
+            return false;
+        };
+        let Ok(win_pos) = w.outer_position() else {
+            return false;
+        };
         let scale = w.scale_factor();
         let (cur_x, cur_y) = (win_pos.x as f64, win_pos.y as f64);
         let cur_cx = cur_x + (WIN_W as f64 * 0.5) * scale;
@@ -371,7 +420,8 @@ impl App {
                     return false;
                 }
                 let wcx = (win.left + win.right) as f64 * 0.5;
-                (wcx - cur_cx).abs() > 180.0 * scale || (win.top as f64 - cur_paw_y).abs() > 75.0 * scale
+                (wcx - cur_cx).abs() > 180.0 * scale
+                    || (win.top as f64 - cur_paw_y).abs() > 75.0 * scale
             })
             .cloned()
             .collect();
@@ -485,10 +535,7 @@ impl App {
         let dest_mon = self
             .monitor_for_point(land_cx, (picked.top + 60) as f64)
             .or_else(|| w.current_monitor());
-        let dscale = dest_mon
-            .as_ref()
-            .map(|m| m.scale_factor())
-            .unwrap_or(scale);
+        let dscale = dest_mon.as_ref().map(|m| m.scale_factor()).unwrap_or(scale);
         let mut tx = land_cx - (WIN_W as f64 * 0.5) * dscale;
         let perched = self.window_has_headroom(&picked);
         let mut ty = if !perched {
@@ -579,7 +626,9 @@ impl App {
 
     fn fall_to_taskbar(&mut self) {
         let Some(w) = self.window.clone() else { return };
-        let Ok(win_pos) = w.outer_position() else { return };
+        let Ok(win_pos) = w.outer_position() else {
+            return;
+        };
         let mon = w.current_monitor();
         let scale = mon
             .as_ref()
@@ -634,7 +683,9 @@ impl App {
                         ];
                         st = active[(self.rand_u64() as usize) % active.len()];
                     }
-                    if self.recent_actions.last().map(|s| s.as_str()) == Some(&format!("{st:?}")[..]) {
+                    if self.recent_actions.last().map(|s| s.as_str())
+                        == Some(&format!("{st:?}")[..])
+                    {
                         continue;
                     }
                     self.pet.state = st;
@@ -663,7 +714,9 @@ impl App {
                             .rev()
                             .take(2)
                             .any(|r| r == "JumpToApp" || r == "Jumping");
-                        if (!from_user && jumped_recently) || !self.jump_to_app("other", None, from_user) {
+                        if (!from_user && jumped_recently)
+                            || !self.jump_to_app("other", None, from_user)
+                        {
                             if from_user {
                                 self.start_jump();
                             } else {
@@ -759,6 +812,24 @@ impl App {
                         set_explicit_state = true;
                     }
                 }
+                PetEffect::SetTimer { seconds, label } => {
+                    self.timers
+                        .push((Instant::now() + Duration::from_secs(seconds), label));
+                    self.bark.play_yip();
+                }
+                PetEffect::SetVoice(enabled) => {
+                    self.voice.enabled = enabled;
+                    self.pet.voice_enabled = enabled;
+                    if !enabled {
+                        self.voice.stop();
+                    }
+                }
+                PetEffect::SetPacing { speed, .. } => {
+                    if let Some(sp) = speed {
+                        self.voice.set_speed(sp);
+                    }
+                    self.bark.play_yip();
+                }
                 PetEffect::Bark => {
                     self.bark.play_double_bark();
                     if !set_explicit_state {
@@ -773,7 +844,11 @@ impl App {
     }
 
     fn update_region(&mut self, force: bool) {
-        let state = (self.pet.input_open, self.pet.speech_text.is_some());
+        let state = (
+            self.pet.input_open,
+            self.pet.speech_text.is_some(),
+            self.pet.settings_open,
+        );
         if !force && state == self.last_region_state {
             return;
         }
@@ -795,7 +870,12 @@ impl App {
                         use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
                         use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
                         let mut origin = POINT { x: 0, y: 0 };
-                        let mut outer = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                        let mut outer = RECT {
+                            left: 0,
+                            top: 0,
+                            right: 0,
+                            bottom: 0,
+                        };
                         ClientToScreen(win32.hwnd.get() as _, &mut origin);
                         GetWindowRect(win32.hwnd.get() as _, &mut outer);
                         let (ox, oy) = (origin.x - outer.left, origin.y - outer.top);
@@ -804,7 +884,8 @@ impl App {
                         };
                         let total = CreateRectRgn(0, 0, 0, 0);
                         for r in rects {
-                            let part = CreateRectRgn(r.x + ox, r.y + oy, r.x + r.w + ox, r.y + r.h + oy);
+                            let part =
+                                CreateRectRgn(r.x + ox, r.y + oy, r.x + r.w + ox, r.y + r.h + oy);
                             CombineRgn(total, total, part, RGN_OR);
                             DeleteObject(part);
                         }
@@ -823,17 +904,70 @@ impl App {
         if text.is_empty() {
             return;
         }
+        self.voice.stop();
+        actions::clear_speech_timing();
+        self.wake.set_task_running(true);
+        self.chat_gen = self.chat_gen.wrapping_add(1);
+        let gen = self.chat_gen;
+        let image_b64 = self.pet.attach_img_b64.take();
+        let desktop_ctx = if self.pet.attach_ctx {
+            Some(actions::get_screen_context_summary())
+        } else {
+            None
+        };
         self.pet.input_text.clear();
+        self.pet.push_chat_message(true, &text);
         self.pet.thinking = true;
         self.pet.state = PetState::Listening;
         self.pet.speech_text = Some("Thinking...".into());
         self.speech_until = None;
-        let _ = self.prompt_tx.send(LlmRequest::Chat(text));
+        let _ = self.prompt_tx.send(LlmRequest::Chat {
+            gen,
+            text,
+            image_b64,
+            desktop_ctx,
+            auto_screen_read: self.pet.auto_screen_read,
+        });
+    }
+
+    fn paste_clipboard_into_input(&mut self) {
+        let mut pasted_txt: Option<String> = arboard::Clipboard::new()
+            .ok()
+            .and_then(|mut cb| cb.get_text().ok());
+        #[cfg(windows)]
+        if pasted_txt.as_ref().is_none_or(|t| t.trim().is_empty()) {
+            pasted_txt = read_clipboard_text_win32();
+        }
+        if let Some(txt) = pasted_txt {
+            let clean: String = txt
+                .chars()
+                .map(|c| {
+                    if c == '\r' || c == '\n' || c == '\t' {
+                        ' '
+                    } else {
+                        c
+                    }
+                })
+                .filter(|c| !c.is_control())
+                .take(1000usize.saturating_sub(self.pet.input_text.chars().count()))
+                .collect();
+            if !clean.is_empty() {
+                self.pet.input_text.push_str(&clean);
+                self.pet.typing_frames = 25;
+                return;
+            }
+        }
+        if let Some(b64) = actions::clipboard_image_png_b64() {
+            self.pet.attach_img_b64 = Some(b64);
+            self.bark.play_yip();
+        }
     }
 
     fn render_frame(&mut self) {
         let Some(window) = &self.window else { return };
-        let Some(surface) = &mut self.surface else { return };
+        let Some(surface) = &mut self.surface else {
+            return;
+        };
 
         let size = window.inner_size();
         let w = size.width;
@@ -848,7 +982,8 @@ impl App {
             }
             if let Ok(mut buffer) = surface.buffer_mut() {
                 let dpi_scale = window.scale_factor() as f32;
-                self.pet.render(&mut buffer, w as usize, h as usize, dpi_scale);
+                self.pet
+                    .render(&mut buffer, w as usize, h as usize, dpi_scale);
                 let _ = buffer.present();
             }
         }
@@ -862,7 +997,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
 
         let mut attrs = WindowAttributes::default()
-            .with_title("Minecraft Wolf Pet")
+            .with_title("Bruno Desktop Pet")
             .with_inner_size(LogicalSize::new(WIN_W, WIN_H))
             .with_transparent(true)
             .with_decorations(false)
@@ -895,10 +1030,41 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
-            UserEvent::LlmReply(result) => {
+            UserEvent::LlmSentence(gen, sentence) => {
+                if gen != self.chat_gen {
+                    return;
+                }
+                actions::log_first_reply_if_pending();
+                self.voice.speak_queued(&sentence);
+                self.pet.speech_text = Some(sentence);
+                self.speech_until = Some(Instant::now() + Duration::from_secs(10));
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            UserEvent::LlmReply(gen, result) => {
+                if gen != self.chat_gen {
+                    actions::log_to_file(&format!(
+                        "[chat] DROPPED stale LlmReply gen={gen} current_gen={}",
+                        self.chat_gen
+                    ));
+                    return;
+                }
                 self.pet.thinking = false;
+                self.wake.set_task_running(false);
                 match result {
-                    Ok((reply, effects)) => {
+                    Ok((reply, effects, already_spoken)) => {
+                        actions::log_first_reply_if_pending();
+                        let preview: String =
+                            reply.replace('\n', " | ").chars().take(500).collect();
+                        actions::log_to_file(&format!(
+                            "[chat] DELIVERED LlmReply gen={gen} ok len={} already_spoken={already_spoken} reply={preview:?}",
+                            reply.len()
+                        ));
+                        if !already_spoken {
+                            self.voice.speak(&reply);
+                        }
+                        self.pet.push_chat_message(false, &reply);
                         self.pet.speech_text = Some(reply);
                         self.speech_until = Some(Instant::now() + Duration::from_secs(10));
 
@@ -909,9 +1075,105 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                     }
                     Err(err) => {
+                        actions::log_to_file(&format!(
+                            "[chat] DELIVERED LlmReply gen={gen} ERR={err}"
+                        ));
                         self.pet.state = PetState::HeadTilt;
+                        self.pet.push_chat_message(false, &err);
                         self.pet.speech_text = Some(err);
                         self.speech_until = Some(Instant::now() + Duration::from_secs(10));
+                    }
+                }
+                self.update_region(false);
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            UserEvent::Wake(ev) => {
+                match ev {
+                    WakeEvent::BargeIn => {
+                        self.voice.stop();
+                        self.wake.set_speaking(false);
+                        self.last_tts_speaking = false;
+                        // Only cancel stale sentences if not waiting on an active command/approval execution
+                        if !self.pet.thinking {
+                            self.chat_gen = self.chat_gen.wrapping_add(1);
+                        } else {
+                            actions::log_to_file(&format!(
+                                "[voice] BargeIn ignored for chat_gen={} while thinking=true",
+                                self.chat_gen
+                            ));
+                        }
+                        self.voice_listening = true;
+                        self.pet.voice_listening = true;
+                        self.pet.toy = ToyKind::None;
+                        self.play_until = None;
+                        self.roam_until = None;
+                        self.pet.state = PetState::Listening;
+                        self.pet.speech_text = Some("Listening...".into());
+                        self.speech_until = Some(Instant::now() + Duration::from_secs(6));
+                    }
+                    WakeEvent::WakeCalled => {
+                        self.voice.stop();
+                        self.voice_listening = true;
+                        self.pet.voice_listening = true;
+                        if self.pet.state == PetState::Sleeping {
+                            self.awake_since = Instant::now();
+                        }
+                        self.pet.toy = ToyKind::None;
+                        self.play_until = None;
+                        self.roam_until = None;
+                        self.pet.state = PetState::Listening;
+                        self.pet.speech_text = Some("Hi Raunak! How may I help?".into());
+                        self.speech_until = Some(Instant::now() + Duration::from_secs(8));
+                        self.bark.play_yip();
+                        self.voice.speak("Hi Raunak! How may I help?");
+                    }
+                    WakeEvent::Command(transcript) => {
+                        self.voice.stop();
+                        self.wake.set_task_running(true);
+                        self.chat_gen = self.chat_gen.wrapping_add(1);
+                        let gen = self.chat_gen;
+                        let image_b64 = self.pet.attach_img_b64.take();
+                        let desktop_ctx = if self.pet.attach_ctx {
+                            Some(actions::get_screen_context_summary())
+                        } else {
+                            None
+                        };
+                        self.voice_listening = false;
+                        self.pet.voice_listening = false;
+                        self.pet.push_chat_message(true, &transcript);
+                        self.pet.thinking = true;
+                        self.pet.state = PetState::Listening;
+                        self.pet.speech_text = Some(format!("Heard: {transcript}"));
+                        self.speech_until = None;
+                        self.bark.play_yip();
+                        let _ = self.prompt_tx.send(LlmRequest::Chat {
+                            gen,
+                            text: transcript,
+                            image_b64,
+                            desktop_ctx,
+                            auto_screen_read: self.pet.auto_screen_read,
+                        });
+                    }
+                    WakeEvent::Cancelled => {
+                        self.voice_listening = false;
+                        self.pet.voice_listening = false;
+                        if self.pet.state == PetState::Listening && !self.pet.thinking {
+                            self.pet.state = PetState::Idle;
+                        }
+                        if !self.pet.thinking {
+                            self.pet.speech_text =
+                                Some("I'm right here, Raunak. Call \"Bruno\" anytime.".into());
+                            self.speech_until = Some(Instant::now() + Duration::from_secs(3));
+                        }
+                    }
+                    WakeEvent::Error(msg) => {
+                        self.voice_listening = false;
+                        self.pet.voice_listening = false;
+                        self.pet.state = PetState::HeadTilt;
+                        self.pet.speech_text = Some(msg);
+                        self.speech_until = Some(Instant::now() + Duration::from_secs(4));
                     }
                 }
                 self.update_region(false);
@@ -952,13 +1214,18 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::Resized(_) => {
                 self.update_region(true);
             }
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                actions::log_to_file("[app] CloseRequested");
+                event_loop.exit();
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor_pos = Some(position);
                 if let Some(window) = &self.window {
                     let size = window.inner_size();
                     let dpi_scale = window.scale_factor() as f32;
-                    let hit = self.pet.petting_rect(size.width as i32, size.height as i32, dpi_scale);
+                    let hit =
+                        self.pet
+                            .petting_rect(size.width as i32, size.height as i32, dpi_scale);
                     if self.pet.state != PetState::Walking && hit.contains(position.x, position.y) {
                         self.hover_frames = self.hover_frames.saturating_add(1);
                     }
@@ -987,7 +1254,9 @@ impl ApplicationHandler<UserEvent> for App {
                             let now = Instant::now();
                             self.next_quirk_at = now + Duration::from_secs(12);
                             self.next_llm_at = now + Duration::from_secs(16);
-                            if self.pet.state == PetState::Sleeping || self.pet.state == PetState::Jumping {
+                            if self.pet.state == PetState::Sleeping
+                                || self.pet.state == PetState::Jumping
+                            {
                                 self.pet.state = PetState::Idle;
                                 self.play_until = None;
                             }
@@ -1015,15 +1284,182 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 ElementState::Released => {
                     if self.left_down {
-                        // Click without drag: toggle chat input & bark!
-                        self.pet.input_open = !self.pet.input_open;
+                        let mut handled_ui = false;
                         if self.pet.input_open {
-                            self.pet.state = PetState::Listening;
-                            self.bark.play_bark();
-                        } else if self.pet.state == PetState::Listening {
-                            self.pet.state = PetState::Idle;
+                            if let (Some(pos), Some(w)) = (self.cursor_pos, &self.window) {
+                                let size = w.inner_size();
+                                let dpi_scale = w.scale_factor() as f32;
+                                let new_btn = self.pet.new_chat_rect(size.width as i32, dpi_scale);
+                                let set_btn = self.pet.set_btn_rect(size.width as i32, dpi_scale);
+                                let orb_btn = self.pet.orb_btn_rect(size.width as i32, dpi_scale);
+                                let orb_center =
+                                    self.pet.orb_center_rect(size.width as i32, dpi_scale);
+                                let panel = self.pet.chat_panel_rect(size.width as i32, dpi_scale);
+                                let bar = self.pet.input_bar_rect(size.width as i32, dpi_scale);
+                                if new_btn.contains(pos.x, pos.y) {
+                                    self.voice.stop();
+                                    self.chat_gen = self.chat_gen.wrapping_add(1);
+                                    self.pet.thinking = false;
+                                    self.pet.settings_open = false;
+                                    self.pet.clear_chat_history();
+                                    let _ = self.prompt_tx.send(LlmRequest::ClearHistory);
+                                    self.bark.play_yip();
+                                    self.update_region(false);
+                                    handled_ui = true;
+                                } else if set_btn.contains(pos.x, pos.y) {
+                                    self.pet.settings_open = !self.pet.settings_open;
+                                    if self.pet.settings_open && self.pet.mic_devices.len() <= 1 {
+                                        self.pet.mic_devices = voice::list_mic_devices();
+                                    }
+                                    self.bark.play_yip();
+                                    self.update_region(false);
+                                    handled_ui = true;
+                                } else if orb_btn.contains(pos.x, pos.y)
+                                    || (!self.pet.settings_open
+                                        && self.pet.orb_mode
+                                        && orb_center.contains(pos.x, pos.y))
+                                {
+                                    self.pet.settings_open = false;
+                                    self.pet.orb_mode = !self.pet.orb_mode;
+                                    self.bark.play_yip();
+                                    self.update_region(false);
+                                    handled_ui = true;
+                                } else if self.pet.settings_open {
+                                    let rows =
+                                        self.pet.settings_row_rects(size.width as i32, dpi_scale);
+                                    if let Some(row_idx) =
+                                        rows.iter().position(|r| r.contains(pos.x, pos.y))
+                                    {
+                                        match row_idx {
+                                            0 => {
+                                                self.pet.continuous_mic = !self.pet.continuous_mic;
+                                                self.wake.set_continuous(self.pet.continuous_mic);
+                                            }
+                                            1 => {
+                                                self.wake_enabled = !self.wake_enabled;
+                                                self.pet.wake_enabled = self.wake_enabled;
+                                                self.wake.set_wake_required(self.wake_enabled);
+                                            }
+                                            2 => {
+                                                if !self.pet.mic_devices.is_empty() {
+                                                    self.pet.mic_idx = (self.pet.mic_idx + 1)
+                                                        % self.pet.mic_devices.len();
+                                                    let dev_id =
+                                                        self.pet.mic_devices[self.pet.mic_idx].0;
+                                                    self.wake.set_mic_device(dev_id);
+                                                }
+                                            }
+                                            3 => {
+                                                self.voice.enabled = !self.voice.enabled;
+                                                self.pet.voice_enabled = self.voice.enabled;
+                                                if !self.voice.enabled {
+                                                    self.voice.stop();
+                                                }
+                                            }
+                                            4 => {
+                                                if !self.pet.speaker_voices.is_empty() {
+                                                    self.pet.speaker_voice_idx =
+                                                        (self.pet.speaker_voice_idx + 1)
+                                                            % self.pet.speaker_voices.len();
+                                                    let v = self.pet.speaker_voices
+                                                        [self.pet.speaker_voice_idx];
+                                                    self.voice.set_voice(v);
+                                                    self.voice
+                                                        .speak("Hi Raunak, testing this voice!");
+                                                }
+                                            }
+                                            5 => {
+                                                if !self.pet.speech_speeds.is_empty() {
+                                                    self.pet.speech_speed_idx =
+                                                        (self.pet.speech_speed_idx + 1)
+                                                            % self.pet.speech_speeds.len();
+                                                    let sp = self.pet.speech_speeds
+                                                        [self.pet.speech_speed_idx];
+                                                    self.voice.set_speed(sp);
+                                                    self.voice.speak("Speed updated!");
+                                                }
+                                            }
+                                            6 => {
+                                                self.pet.attach_ctx = !self.pet.attach_ctx;
+                                            }
+                                            7 => {
+                                                self.pet.auto_screen_read =
+                                                    !self.pet.auto_screen_read;
+                                            }
+                                            8 => {
+                                                if self.pet.attach_img_b64.is_some() {
+                                                    self.pet.attach_img_b64 = None;
+                                                } else if let Ok((_, Some(b64))) =
+                                                    actions::capture_screen_ocr_and_png(
+                                                        "", None, None, true,
+                                                    )
+                                                {
+                                                    self.pet.attach_img_b64 = Some(b64);
+                                                } else if let Some(b64) =
+                                                    actions::clipboard_image_png_b64()
+                                                {
+                                                    self.pet.attach_img_b64 = Some(b64);
+                                                }
+                                            }
+                                            9 => {
+                                                let mut cfg = actions::load_brain_config();
+                                                cfg.use_free_api = !cfg.use_free_api;
+                                                if cfg.use_free_api && cfg.api_key.trim().is_empty()
+                                                {
+                                                    if let Some(k) = try_read_api_key_clipboard() {
+                                                        cfg.api_key = k;
+                                                    }
+                                                }
+                                                actions::save_brain_config(&cfg);
+                                                self.pet.use_free_api = cfg.use_free_api;
+                                                self.pet.free_api_status =
+                                                    format_api_status(&cfg.api_key);
+                                            }
+                                            10 => {
+                                                if let Some(k) = try_read_api_key_clipboard() {
+                                                    let mut cfg = actions::load_brain_config();
+                                                    cfg.api_key = k;
+                                                    cfg.use_free_api = true;
+                                                    actions::save_brain_config(&cfg);
+                                                    self.pet.use_free_api = true;
+                                                    self.pet.free_api_status =
+                                                        format_api_status(&cfg.api_key);
+                                                    self.voice.speak("Free cloud brain connected!");
+                                                } else {
+                                                    self.pet.free_api_status =
+                                                        "COPY AIza/gsk_ KEY FIRST".into();
+                                                    self.voice.speak("Copy your Gemini or Groq API key first, then click again.");
+                                                }
+                                            }
+                                            11 => {
+                                                self.pet.approval_prompts =
+                                                    !self.pet.approval_prompts;
+                                                actions::set_approval_prompts_enabled(
+                                                    self.pet.approval_prompts,
+                                                );
+                                            }
+                                            _ => {}
+                                        }
+                                        self.bark.play_yip();
+                                    }
+                                    handled_ui = true;
+                                } else if panel.contains(pos.x, pos.y) || bar.contains(pos.x, pos.y)
+                                {
+                                    handled_ui = true;
+                                }
+                            }
                         }
-                        self.update_region(false);
+                        if !handled_ui {
+                            // Click on pet without drag: toggle ChatGPT-style chat window!
+                            self.pet.input_open = !self.pet.input_open;
+                            if self.pet.input_open {
+                                self.pet.state = PetState::Listening;
+                                self.bark.play_bark();
+                            } else if self.pet.state == PetState::Listening {
+                                self.pet.state = PetState::Idle;
+                            }
+                            self.update_region(false);
+                        }
                         if let Some(w) = &self.window {
                             w.request_redraw();
                         }
@@ -1032,11 +1468,32 @@ impl ApplicationHandler<UserEvent> for App {
                     self.press_pos = None;
                 }
             },
+            WindowEvent::ModifiersChanged(new_mods) => {
+                self.modifiers = new_mods.state();
+            }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 button: MouseButton::Right,
                 ..
             } => {
+                if self.pet.input_open && !self.pet.settings_open {
+                    let in_bar = if let (Some(pos), Some(w)) = (self.cursor_pos, &self.window) {
+                        let size = w.inner_size();
+                        let dpi_scale = w.scale_factor() as f32;
+                        self.pet
+                            .input_bar_rect(size.width as i32, dpi_scale)
+                            .contains(pos.x, pos.y)
+                    } else {
+                        false
+                    };
+                    if in_bar {
+                        self.paste_clipboard_into_input();
+                        if let Some(w) = &self.window {
+                            w.request_redraw();
+                        }
+                        return;
+                    }
+                }
                 // Right-click toggles Sit / Stand (and wakes from sleep)
                 self.pet.toy = ToyKind::None;
                 self.play_until = None;
@@ -1048,7 +1505,10 @@ impl ApplicationHandler<UserEvent> for App {
                 if self.pet.state == PetState::Sleeping {
                     self.awake_since = Instant::now();
                 }
-                self.pet.state = if matches!(self.pet.state, PetState::Sitting | PetState::Sleeping | PetState::Thinking) {
+                self.pet.state = if matches!(
+                    self.pet.state,
+                    PetState::Sitting | PetState::Sleeping | PetState::Thinking
+                ) {
                     PetState::Idle
                 } else {
                     PetState::Sitting
@@ -1072,12 +1532,30 @@ impl ApplicationHandler<UserEvent> for App {
                     self.start_jump();
                 } else {
                     self.pet.state = PetState::Playing;
-                    self.pet.toy = if self.rand_u64() % 2 == 0 { ToyKind::Ball } else { ToyKind::Bone };
+                    self.pet.toy = if self.rand_u64() % 2 == 0 {
+                        ToyKind::Ball
+                    } else {
+                        ToyKind::Bone
+                    };
                     self.play_until = Some(Instant::now() + Duration::from_secs(6));
                     self.bark.play_yip();
                 }
                 if let Some(w) = &self.window {
                     w.request_redraw();
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                if self.pet.input_open {
+                    let lines = match delta {
+                        MouseScrollDelta::LineDelta(_, y) => (y * 2.0).round() as i32,
+                        MouseScrollDelta::PixelDelta(p) => (p.y / 18.0).round() as i32,
+                    };
+                    if lines != 0 {
+                        self.pet.scroll_chat(lines);
+                        if let Some(w) = &self.window {
+                            w.request_redraw();
+                        }
+                    }
                 }
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
@@ -1111,12 +1589,82 @@ impl ApplicationHandler<UserEvent> for App {
                             DogStyle::Puppy3D => DogStyle::Husky2D,
                         };
                         self.bark.play_yip();
+                    } else if matches!(&event.text, Some(t) if t.eq_ignore_ascii_case("v")) {
+                        if !self.voice_listening {
+                            self.voice.stop();
+                            self.chat_gen = self.chat_gen.wrapping_add(1);
+                            self.pet.thinking = false;
+                            self.voice_listening = true;
+                            self.pet.voice_listening = true;
+                            self.pet.state = PetState::Listening;
+                            self.pet.speech_text = Some("Bruno is listening...".into());
+                            self.speech_until = None;
+                            self.bark.play_yip();
+                            self.update_region(false);
+                            self.wake.trigger_ptt();
+                        }
+                    }
+                    return;
+                }
+                let mut ctrl = self.modifiers.control_key();
+                #[cfg(windows)]
+                if !ctrl {
+                    extern "system" {
+                        fn GetKeyState(n_virt_key: i32) -> i16;
+                    }
+                    ctrl = unsafe { (GetKeyState(0x11) as u16 & 0x8000) != 0 };
+                }
+                let shift = self.modifiers.shift_key();
+                if ctrl {
+                    if event.physical_key == PhysicalKey::Code(KeyCode::KeyV)
+                        || matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("v") || s == "\u{16}")
+                        || matches!(&event.text, Some(t) if t == "\u{16}")
+                    {
+                        self.paste_clipboard_into_input();
+                        self.update_region(false);
+                        if let Some(w) = &self.window {
+                            w.request_redraw();
+                        }
+                        return;
+                    }
+                    if event.physical_key == PhysicalKey::Code(KeyCode::KeyU)
+                        || event.physical_key == PhysicalKey::Code(KeyCode::KeyL)
+                        || matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("u") || s.eq_ignore_ascii_case("l") || s == "\u{15}" || s == "\u{0c}")
+                    {
+                        self.pet.input_text.clear();
+                        if let Some(w) = &self.window {
+                            w.request_redraw();
+                        }
+                        return;
+                    }
+                    if event.physical_key == PhysicalKey::Code(KeyCode::KeyC)
+                        || matches!(&event.logical_key, Key::Character(s) if s.eq_ignore_ascii_case("c") || s == "\u{03}")
+                    {
+                        if let Ok(mut cb) = arboard::Clipboard::new() {
+                            if !self.pet.input_text.is_empty() {
+                                let _ = cb.set_text(self.pet.input_text.clone());
+                            } else if let Some(last) = self.pet.chat_history.last() {
+                                let _ = cb.set_text(last.text.clone());
+                            }
+                        }
+                        return;
+                    }
+                }
+                if shift && event.logical_key == Key::Named(NamedKey::Insert) {
+                    self.paste_clipboard_into_input();
+                    self.update_region(false);
+                    if let Some(w) = &self.window {
+                        w.request_redraw();
                     }
                     return;
                 }
                 match event.logical_key {
                     Key::Named(NamedKey::Enter) => {
                         self.submit_prompt();
+                    }
+                    Key::Named(NamedKey::Tab) => {
+                        self.pet.orb_mode = !self.pet.orb_mode;
+                        self.bark.play_yip();
                     }
                     Key::Named(NamedKey::Escape) => {
                         self.pet.input_open = false;
@@ -1126,18 +1674,37 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         self.update_region(false);
                     }
+                    Key::Named(NamedKey::PageUp) => {
+                        self.pet.scroll_chat(5);
+                    }
+                    Key::Named(NamedKey::PageDown) => {
+                        self.pet.scroll_chat(-5);
+                    }
                     Key::Named(NamedKey::Backspace) => {
-                        self.pet.input_text.pop();
+                        if ctrl {
+                            let trimmed = self.pet.input_text.trim_end();
+                            let cut = trimmed
+                                .rfind(|c: char| c.is_whitespace())
+                                .map(|i| i + 1)
+                                .unwrap_or(0);
+                            self.pet.input_text.truncate(cut);
+                        } else {
+                            self.pet.input_text.pop();
+                        }
                     }
                     Key::Named(NamedKey::Space) => {
                         self.pet.input_text.push(' ');
                     }
                     _ => {
-                        if let Some(txt) = &event.text {
-                            for ch in txt.chars() {
-                                if !ch.is_control() && self.pet.input_text.len() < 160 {
-                                    self.pet.input_text.push(ch);
-                                    self.pet.typing_frames = 25;
+                        if !ctrl {
+                            if let Some(txt) = &event.text {
+                                for ch in txt.chars() {
+                                    if !ch.is_control()
+                                        && self.pet.input_text.chars().count() < 1000
+                                    {
+                                        self.pet.input_text.push(ch);
+                                        self.pet.typing_frames = 25;
+                                    }
                                 }
                             }
                         }
@@ -1190,14 +1757,25 @@ impl ApplicationHandler<UserEvent> for App {
             {
                 self.cursor_over_pet = if self.pet.state != PetState::Walking {
                     if let Some(w) = &self.window {
-                        if let (Some((gx, gy)), Ok(pos)) = (global_cursor_pos(), w.outer_position()) {
+                        if let (Some((gx, gy)), Ok(pos)) = (global_cursor_pos(), w.outer_position())
+                        {
                             let size = w.inner_size();
                             let dpi_scale = w.scale_factor() as f32;
-                            let hit = self.pet.petting_rect(size.width as i32, size.height as i32, dpi_scale);
+                            let hit = self.pet.petting_rect(
+                                size.width as i32,
+                                size.height as i32,
+                                dpi_scale,
+                            );
                             hit.contains((gx - pos.x) as f64, (gy - pos.y) as f64)
-                        } else { false }
-                    } else { false }
-                } else { false };
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                };
                 if self.cursor_over_pet {
                     self.hover_frames = self.hover_frames.saturating_add(1);
                     if self.hover_frames >= 12 {
@@ -1213,6 +1791,24 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                 } else {
                     self.hover_frames = 0;
+                }
+            }
+
+            if !self.timers.is_empty() {
+                let mut i = 0;
+                while i < self.timers.len() {
+                    if now >= self.timers[i].0 {
+                        let (_, label) = self.timers.swap_remove(i);
+                        self.bark.play_double_bark();
+                        self.pet.state = PetState::Barking;
+                        self.bark_until = Some(now + Duration::from_millis(850));
+                        self.pet.speech_text = Some(format!("TIMER: {label}"));
+                        self.speech_until = Some(now + Duration::from_secs(12));
+                        self.voice.speak(&format!("Time is up! {label}"));
+                        self.update_region(false);
+                    } else {
+                        i += 1;
+                    }
                 }
             }
 
@@ -1288,9 +1884,8 @@ impl ApplicationHandler<UserEvent> for App {
                                 self.perched_window = Some((hwnd, nl, nt));
                                 if let Some(w) = &self.window {
                                     if let Ok(pos) = w.outer_position() {
-                                        let (cx, cy) = self
-                                            .win_pos_f
-                                            .unwrap_or((pos.x as f64, pos.y as f64));
+                                        let (cx, cy) =
+                                            self.win_pos_f.unwrap_or((pos.x as f64, pos.y as f64));
                                         let nx = cx + dx;
                                         let ny = cy + dy;
                                         self.win_pos_f = Some((nx, ny));
@@ -1310,12 +1905,19 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
 
+            let tts_now = self.voice.is_speaking();
+            if tts_now != self.last_tts_speaking {
+                self.last_tts_speaking = tts_now;
+                self.wake.set_speaking(tts_now);
+            }
+
             // Ask Ollama LLM autonomously every ~10s when idle to drive realistic dog instincts
             if self.pet.state == PetState::Idle
                 && !self.auto_llm_inflight
                 && !self.follow_cursor
                 && !self.pet.input_open
                 && !self.pet.thinking
+                && !self.voice_listening
                 && !self.cursor_over_pet
                 && self.jump_target.is_none()
                 && self.jump_offset_y == 0.0
@@ -1336,7 +1938,11 @@ impl ApplicationHandler<UserEvent> for App {
                             let cy = (win.top + 60) as f64;
                             let tag = if let Some(mon) = self.monitor_for_point(cx, cy) {
                                 let third_y = mon.position().y + (mon.size().height as i32 / 3);
-                                if win.top < third_y { "high" } else { "low" }
+                                if win.top < third_y {
+                                    "high"
+                                } else {
+                                    "low"
+                                }
                             } else if win.top < 250 {
                                 "high"
                             } else {
@@ -1444,8 +2050,7 @@ impl ApplicationHandler<UserEvent> for App {
                                     PetState::Shake,
                                     PetState::Playing,
                                 ];
-                                let alt =
-                                    perch_idle[(self.rand_u64() as usize) % perch_idle.len()];
+                                let alt = perch_idle[(self.rand_u64() as usize) % perch_idle.len()];
                                 self.pet.state = alt;
                                 if alt == PetState::Playing {
                                     self.pet.toy = ToyKind::Ball;
@@ -1465,31 +2070,31 @@ impl ApplicationHandler<UserEvent> for App {
                                 self.pet.facing_right = self.roam_dx >= 0.0;
                             }
                         }
-                    PetState::Playing => {
-                        self.pet.state = PetState::Playing;
-                        self.pet.toy = if (self.rand_u64() & 1) == 0 {
-                            ToyKind::Ball
-                        } else {
-                            ToyKind::Bone
-                        };
-                        self.play_until = Some(now + Duration::from_secs(5));
-                    }
-                    PetState::Sitting => {
-                        self.pet.state = PetState::Sitting;
-                        self.play_until = Some(now + Duration::from_secs(10));
-                    }
-                    _ => {
-                        self.pet.state = chosen;
-                        if chosen == PetState::Wave {
-                            self.bark.play_yip();
+                        PetState::Playing => {
+                            self.pet.state = PetState::Playing;
+                            self.pet.toy = if (self.rand_u64() & 1) == 0 {
+                                ToyKind::Ball
+                            } else {
+                                ToyKind::Bone
+                            };
+                            self.play_until = Some(now + Duration::from_secs(5));
                         }
-                        self.play_until = Some(now + Duration::from_millis(3400));
+                        PetState::Sitting => {
+                            self.pet.state = PetState::Sitting;
+                            self.play_until = Some(now + Duration::from_secs(10));
+                        }
+                        _ => {
+                            self.pet.state = chosen;
+                            if chosen == PetState::Wave {
+                                self.bark.play_yip();
+                            }
+                            self.play_until = Some(now + Duration::from_millis(3400));
+                        }
                     }
-                }
-                self.recent_actions.push(pushed_tag);
-                if self.recent_actions.len() > 5 {
-                    self.recent_actions.remove(0);
-                }
+                    self.recent_actions.push(pushed_tag);
+                    if self.recent_actions.len() > 5 {
+                        self.recent_actions.remove(0);
+                    }
                 }
             }
 
@@ -1506,9 +2111,8 @@ impl ApplicationHandler<UserEvent> for App {
                         self.pet.state,
                         PetState::Walking | PetState::Run | PetState::Sniff
                     );
-                let is_jumping = self.jump_target.is_some()
-                    || self.jump_offset_y < 0.0
-                    || self.jump_vel_y < 0.0;
+                let is_jumping =
+                    self.jump_target.is_some() || self.jump_offset_y < 0.0 || self.jump_vel_y < 0.0;
 
                 if is_roaming || is_jumping {
                     if let Some(w) = &self.window {
@@ -1521,7 +2125,8 @@ impl ApplicationHandler<UserEvent> for App {
                             {
                                 // Distance-scaled parabolic leap across desktop & across monitors
                                 let dist = ((tx - sx).powi(2) + (ty - sy).powi(2)).sqrt();
-                                let is_drop = ty > sy + 40.0 * scale && (tx - sx).abs() < 160.0 * scale;
+                                let is_drop =
+                                    ty > sy + 40.0 * scale && (tx - sx).abs() < 160.0 * scale;
                                 let dur_s = if is_drop {
                                     0.55
                                 } else {
@@ -1601,10 +2206,12 @@ impl ApplicationHandler<UserEvent> for App {
                                             - 4.0 * mscale;
                                         base_x = cand_x;
                                         base_y = cand_y;
-                                        if self.roam_dy.abs() < 0.01 && self.perched_window.is_none()
+                                        if self.roam_dy.abs() < 0.01
+                                            && self.perched_window.is_none()
                                         {
                                             // Smoothly match destination display bottom edge across different-height monitors
-                                            base_y += (max_y - base_y).clamp(-4.0 * mscale, 4.0 * mscale);
+                                            base_y +=
+                                                (max_y - base_y).clamp(-4.0 * mscale, 4.0 * mscale);
                                         }
                                         if base_y <= min_y {
                                             base_y = min_y;
@@ -1678,9 +2285,15 @@ impl ApplicationHandler<UserEvent> for App {
                 && !self.cursor_over_pet
                 && !matches!(
                     self.pet.state,
-                    PetState::Sitting | PetState::Sleeping | PetState::Thinking | PetState::Confused
-                        | PetState::Happy | PetState::Barking | PetState::Listening
-                        | PetState::Jumping | PetState::Playing
+                    PetState::Sitting
+                        | PetState::Sleeping
+                        | PetState::Thinking
+                        | PetState::Confused
+                        | PetState::Happy
+                        | PetState::Barking
+                        | PetState::Listening
+                        | PetState::Jumping
+                        | PetState::Playing
                 )
             {
                 if let Some(w) = &self.window {
@@ -1707,7 +2320,8 @@ impl ApplicationHandler<UserEvent> for App {
                             if dx.abs() > 8.0 * scale {
                                 self.pet.facing_right = dx >= 0.0;
                             }
-                            let step = (195.0 * scale * dt.as_secs_f64().min(0.05)).min(dist - stop_dist);
+                            let step =
+                                (195.0 * scale * dt.as_secs_f64().min(0.05)).min(dist - stop_dist);
                             if step > 0.25 {
                                 let nx = cur_x + (dx / dist) * step;
                                 let ny = cur_y + (dy / dist) * step;
@@ -1740,6 +2354,13 @@ impl ApplicationHandler<UserEvent> for App {
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(
             self.last_tick + Duration::from_millis(tick_ms),
+        ));
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        actions::log_to_file(&format!(
+            "[app] event loop exiting pid={}",
+            std::process::id()
         ));
     }
 }
@@ -1776,11 +2397,119 @@ fn spawn_llm_worker(proxy: EventLoopProxy<UserEvent>) -> mpsc::UnboundedSender<L
             );
             client.warmup_mcp().await;
 
-            while let Some(req) = rx.recv().await {
+            let mut pending_req: Option<LlmRequest> = None;
+            loop {
+                let req = match pending_req.take() {
+                    Some(r) => r,
+                    None => match rx.recv().await {
+                        Some(r) => r,
+                        None => break,
+                    },
+                };
                 match req {
-                    LlmRequest::Chat(prompt) => {
-                        let res = client.chat(&prompt).await;
-                        let _ = proxy.send_event(UserEvent::LlmReply(res));
+                    LlmRequest::Chat {
+                        mut gen,
+                        mut text,
+                        mut image_b64,
+                        mut desktop_ctx,
+                        mut auto_screen_read,
+                    } => {
+                        // Drain any newer Chat/ClearHistory queued while busy
+                        let mut cleared = false;
+                        while let Ok(queued) = rx.try_recv() {
+                            match queued {
+                                LlmRequest::Chat {
+                                    gen: ng,
+                                    text: nt,
+                                    image_b64: ni,
+                                    desktop_ctx: nd,
+                                    auto_screen_read: na,
+                                } => {
+                                    gen = ng;
+                                    text = nt;
+                                    image_b64 = ni;
+                                    desktop_ctx = nd;
+                                    auto_screen_read = na;
+                                    cleared = false;
+                                }
+                                LlmRequest::ClearHistory => {
+                                    client.clear_chat_history();
+                                    cleared = true;
+                                }
+                                LlmRequest::AutoDecide { .. } => {
+                                    let _ = proxy.send_event(UserEvent::AutoDecision(Ok(Vec::new())));
+                                }
+                            }
+                        }
+                        if cleared {
+                            continue;
+                        }
+
+                        let interrupted = {
+                            actions::log_to_file(&format!(
+                                "[worker] START Chat gen={gen} text={text:?}"
+                            ));
+                            let stream_proxy = proxy.clone();
+                            let chat_fut = client.chat(
+                                &text,
+                                image_b64,
+                                desktop_ctx,
+                                auto_screen_read,
+                                move |sent| {
+                                    let _ = stream_proxy
+                                        .send_event(UserEvent::LlmSentence(gen, sent));
+                                },
+                            );
+                            tokio::pin!(chat_fut);
+                            let mut next_interrupt: Option<LlmRequest> = None;
+                            loop {
+                                tokio::select! {
+                                    res = &mut chat_fut => {
+                                        match &res {
+                                            Ok((r, _, _)) => actions::log_to_file(&format!(
+                                                "[worker] FINISH Chat gen={gen} reply_len={}",
+                                                r.len()
+                                            )),
+                                            Err(e) => actions::log_to_file(&format!(
+                                                "[worker] ERROR Chat gen={gen} err={e}"
+                                            )),
+                                        }
+                                        let _ = proxy.send_event(UserEvent::LlmReply(gen, res));
+                                        break;
+                                    }
+                                    maybe_req = rx.recv() => {
+                                        match maybe_req {
+                                            Some(r @ LlmRequest::Chat { gen: next_gen, .. }) => {
+                                                actions::log_to_file(&format!(
+                                                    "[worker] INTERRUPT Chat gen={gen} by newer Chat gen={next_gen}"
+                                                ));
+                                                next_interrupt = Some(r);
+                                                break;
+                                            }
+                                            Some(LlmRequest::ClearHistory) => {
+                                                actions::log_to_file(&format!(
+                                                    "[worker] INTERRUPT Chat gen={gen} by ClearHistory"
+                                                ));
+                                                next_interrupt = Some(LlmRequest::ClearHistory);
+                                                break;
+                                            }
+                                            Some(LlmRequest::AutoDecide { .. }) => {
+                                                let _ = proxy.send_event(UserEvent::AutoDecision(Ok(Vec::new())));
+                                            }
+                                            None => break,
+                                        }
+                                    }
+                                }
+                            }
+                            next_interrupt
+                        };
+                        if let Some(newer) = interrupted {
+                            client.rollback_incomplete_turn();
+                            pending_req = Some(newer);
+                        }
+                    }
+                    LlmRequest::ClearHistory => {
+                        client.clear_chat_history();
                     }
                     LlmRequest::AutoDecide {
                         rooms,
@@ -1802,14 +2531,77 @@ fn spawn_llm_worker(proxy: EventLoopProxy<UserEvent>) -> mpsc::UnboundedSender<L
     tx
 }
 
+#[cfg(windows)]
+fn read_clipboard_text_win32() -> Option<String> {
+    extern "system" {
+        fn OpenClipboard(hwnd_new_owner: isize) -> i32;
+        fn CloseClipboard() -> i32;
+        fn GetClipboardData(u_format: u32) -> isize;
+        fn GlobalLock(h_mem: isize) -> *const u16;
+        fn GlobalUnlock(h_mem: isize) -> i32;
+    }
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if OpenClipboard(0) == 0 {
+            return None;
+        }
+        let mut res = None;
+        let handle = GetClipboardData(CF_UNICODETEXT);
+        if handle != 0 {
+            let ptr = GlobalLock(handle);
+            if !ptr.is_null() {
+                let mut len = 0usize;
+                while *ptr.add(len) != 0 && len < 8192 {
+                    len += 1;
+                }
+                let slice = std::slice::from_raw_parts(ptr, len);
+                res = Some(String::from_utf16_lossy(slice));
+                GlobalUnlock(handle);
+            }
+        }
+        CloseClipboard();
+        res
+    }
+}
+
+fn format_api_status(key: &str) -> String {
+    let k = key.trim();
+    if k.is_empty() {
+        "NONE (CLIPBOARD)".into()
+    } else if k.starts_with("AIza") {
+        "GEMINI FREE READY".into()
+    } else if k.starts_with("gsk_") {
+        "GROQ FREE READY".into()
+    } else {
+        "API KEY READY".into()
+    }
+}
+
+fn try_read_api_key_clipboard() -> Option<String> {
+    let mut cb = arboard::Clipboard::new().ok()?;
+    let txt = cb.get_text().ok()?.trim().to_string();
+    if txt.len() >= 18
+        && (txt.starts_with("AIza") || txt.starts_with("gsk_") || txt.starts_with("sk-"))
+    {
+        Some(txt)
+    } else {
+        None
+    }
+}
+
 fn main() {
+    std::panic::set_hook(Box::new(|info| {
+        actions::log_to_file(&format!("PANIC: {info}"));
+    }));
+    actions::log_to_file(&format!("[app] Bruno starting pid={}", std::process::id()));
+
     let event_loop = EventLoop::<UserEvent>::with_user_event()
         .build()
         .expect("failed to create event loop");
 
     let proxy = event_loop.create_proxy();
-    let prompt_tx = spawn_llm_worker(proxy);
-    let mut app = App::new(prompt_tx);
+    let prompt_tx = spawn_llm_worker(proxy.clone());
+    let mut app = App::new(prompt_tx, proxy);
 
     event_loop.run_app(&mut app).expect("event loop error");
 }
