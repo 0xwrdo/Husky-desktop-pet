@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "%ProgramFiles%/nodejs/node.exe",
+      "args": [
+        "%ProgramFiles%/nodejs/node_modules/npm/bin/npx-cli.js",
+        "--yes",
+        "@modelcontextprotocol/server-filesystem",
+        "%USERPROFILE%/Documents",
+        "%USERPROFILE%/Desktop",
+        "%USERPROFILE%/Downloads"
+      ]
+    },
+    "playwright": {
+      "command": "%ProgramFiles%/nodejs/node.exe",
+      "args": [
+        "%ProgramFiles%/nodejs/node_modules/npm/bin/npx-cli.js",
+        "--yes",
+        "@playwright/mcp@latest",
+        "--browser=msedge"
+      ]
+    }
+  }
+}

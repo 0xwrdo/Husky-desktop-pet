@@ -1,0 +1,32 @@
+[package]
+name = "minecraft-dog-pet"
+version = "0.1.0"
+edition = "2021"
+default-run = "minecraft-dog-pet"
+description = "Lightweight local-first Minecraft-style wolf desktop pet powered by Ollama"
+
+[features]
+installer = []
+
+[[bin]]
+name = "minecraft-dog-pet"
+path = "src/main.rs"
+
+[[bin]]
+name = "HuskyDesktopPet-Setup"
+path = "src/bin/setup.rs"
+required-features = ["installer"]
+
+[dependencies]
+arboard = "3"
+image = { version = "0.25", default-features = false, features = ["png"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rodio = "0.19"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+softbuffer = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "process", "io-util"] }
+winit = "0.30"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }

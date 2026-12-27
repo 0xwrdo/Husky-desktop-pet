@@ -1,0 +1,11 @@
+/target/
+*.rar
+*.zip
+.playwright-mcp/
+claude-voxel-dog-handoff/
+gemini images/
+references/
+CLAUDE_PROMPT.md
+screenshot.png
+.DS_Store
+Thumbs.db
